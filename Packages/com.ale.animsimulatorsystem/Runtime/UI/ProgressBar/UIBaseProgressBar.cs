@@ -24,7 +24,11 @@ namespace Ale.AnimSimulatorSystem
 
         }
 
-        protected virtual void OnEnable()  { AnimLocale.OnLocaleChanged += RefreshDisplayName; }
+        protected virtual void OnEnable()
+        {
+            AnimLocale.OnLocaleChanged += RefreshDisplayName;
+            RefreshDisplayName(); // 隐藏期间可能切换过语言
+        }
         protected virtual void OnDisable() { AnimLocale.OnLocaleChanged -= RefreshDisplayName; }
 
         /// <summary>按当前语言重取一次名称。语言切换时由 <see cref="AnimLocale"/> 触发。</summary>
@@ -87,7 +91,7 @@ namespace Ale.AnimSimulatorSystem
         /// 修改 进度值
         /// </summary>
         /// <param name="valueModify">增加或减少的进度值。</param>
-        public void ModifyProgressValue(float valueModify)
+        public virtual void ModifyProgressValue(float valueModify)
         {
             // 修改 进度值
             _progressValueCurrent += valueModify;

@@ -17,6 +17,8 @@ namespace Ale.AnimSimulatorSystem
         [SerializeField] private TMP_Text textActionName;
         [Tooltip("动作图标")]
         [SerializeField] private Image imageActionIcon;
+        [Tooltip("新动作角标（可选）：AnimSimulatorManager.IsAnimActionNew 判定为新动作时显示，留空则没有角标。")]
+        [SerializeField] private GameObject newMark;
         // 这里原本还有一个序列化的「按钮：播放动作」字段，但全类无人引用——点击并操作
         // AnimActionPlayer 的行为由 AnimSimulatorManager 处理，按钮纯粹是预制体上的视觉元素，
         // 不需要在脚本里持有。已删除。
@@ -48,10 +50,25 @@ namespace Ale.AnimSimulatorSystem
             // 设置 动作图标图片
             if (imageActionIcon)
                 imageActionIcon.sprite = _uiAnimActionListBoxContent.actionIcon;
+            RefreshNewMark();
         }
 
-        private void OnEnable()  { AnimLocale.OnLocaleChanged += RefreshDisplayName; }
-        private void OnDisable() { AnimLocale.OnLocaleChanged -= RefreshDisplayName; }
+        private void OnEnable()
+        {
+            AnimLocale.OnLocaleChanged += RefreshDisplayName;
+            AnimSimulatorManager.OnConditionInputsChanged += RefreshNewMark;
+        }
+
+        private void OnDisable()
+        {
+            AnimLocale.OnLocaleChanged -= RefreshDisplayName;
+            AnimSimulatorManager.OnConditionInputsChanged -= RefreshNewMark;
+        }
+
+        private void RefreshNewMark()
+        {
+            if (newMark) newMark.SetActive(_uiAnimActionListBoxContent != null && _uiAnimActionListBoxContent.IsNew);
+        }
 
         /// <summary>按当前语言重取一次动作名。语言切换时由 <see cref="AnimLocale"/> 触发。</summary>
         private void RefreshDisplayName()
@@ -73,6 +90,7 @@ namespace Ale.AnimSimulatorSystem
             RefreshDisplayName();
             if (imageActionIcon)
                 imageActionIcon.sprite = null;
+            RefreshNewMark();
         }
     }
 }

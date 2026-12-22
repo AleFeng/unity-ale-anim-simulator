@@ -49,6 +49,7 @@
   - [动画动作播放器](#动画动作播放器)
     - [轨道与混合权重](#轨道与混合权重)
     - [动画动作列表](#动画动作列表)
+    - [动作事件](#动作事件)
     - [动画动作列表UI 制作与排错](#动画动作列表ui-制作与排错)
       - [预制体结构](#预制体结构)
       - [操作提示](#操作提示)
@@ -668,6 +669,7 @@ Unity **没有「按名查找剪辑」的 API**（`RuntimeAnimatorController.ani
     - Action Play Count：动作播放次数。最多可播放的动作次数，0表示不限制次数。达到该次数后，即使进度值满足要求，也无法播放动作。
     - Progress Value Required：进度值 要求。触发这个动画动作的播放，需要达到的进度值。
     - Progress Value Consume：进度值 消耗。触发这个动画动作的播放后，需要消耗的进度值。
+  - Conditions：条件（2.10.0 起）。全部满足时才显示这条进度条并累积进度；不满足时隐藏，已有进度保留、不再增加。留空即为无条件。写法与动画动作的 [Conditions](#动画动作列表) 相同。
 
 ![alt text](Docs~/image-10.png)
 
@@ -786,6 +788,10 @@ Unity **没有「按名查找剪辑」的 API**（`RuntimeAnimatorController.ani
   - Is Loop：是否循环。这个动画动作 是否需要循环播放。例如，从Idle动画切换到Walk动画，两个动画均为循环动画，那么这个动画动作就需要设置成 循环。
   - Is Reverse：是否反向。这个动画动作 是否需要反向播放。
   - Start Delay Time：开始延迟时间，单位是秒。玩家触发这个动画动作后，等待指定时间，才开始播放动画。
+  - Linked Anims：联动动画（2.9.0 起）。与主动画**同时起播、同时停止**的其它动画，每条填 Anim Name 与 Anim Track / Anim Track Sub。用于美术把一个互动拆成多条动画制作的场合，例如「口部-触手抽插」配「躯干部位-口部-触手抽插」。
+    - 循环、反向、速度、开始延迟、轨道混合权重都**跟随本动作**；拖拽 / 旋转 / 按压时，玩家写入的进度会同步写给联动动画（按各自时长的比例，故建议成对的动画时长一致）。
+    - 联动动画的轨道**必须与主动画不同**，同轨会互相顶替（选中组件时会告警）。
+    - 动作何时结束只由主动画决定：比主动画短的单次联动动画先自行播完，比它长的随主动画一起被停掉。
 
     ![alt text](Docs~/image-79.png)
   - 下面两个参数在**随机抽样**时生效，两处随机都用它们：动画动作播放器的类型设为 Random(点击随机)，以及 [动作进度条配置](#动作进度条-配置) 里 Anim Action Select Type 设为 Random(随机)。
@@ -833,6 +839,27 @@ Unity **没有「按名查找剪辑」的 API**（`RuntimeAnimatorController.ani
 
     > **解锁是实时的**：条件依赖的进度条读数一变，`AnimSimulatorManager` 就广播一次，动作列表随即重新求值，无需重开列表。
 
+    **条件里用自己的数据**（2.10.0 起）：姿势、服装这类状态不在本系统里，把数据源注入进来，判定器就能取到。数据变化后要主动通知一次。
+
+    ```csharp
+    // tagSource 实现 Ale.GameplayTags.IGameplayTagSource，之后动作条件里就能用「持有标签」判定器
+    AnimSimulatorManager.Instance.RegisterConditionService<IGameplayTagSource>(tagSource);
+
+    // 标签变化后
+    AnimSimulatorManager.NotifyConditionInputsChanged();
+    ```
+
+### 动作事件
+
+2.10.0 起，`AnimActionPlayer` 提供两个静态事件，所有播放器共用：
+
+| 事件 | 什么时候触发 | 适合做什么 |
+|---|---|---|
+| `OnAnimActionStarted` | 动作开始播放，任何操作类型 | 记录「播放过」、放音效 |
+| `OnAnimActionTakeEffect` | 动作生效，每次播放最多一次。点击：开播时；拖拽 / 按压：进度第一次到 100%；旋转：不触发 | 结算结果，例如衣服脱掉了 |
+
+拖拽没拉到头、按压没按到底就松手，不会触发 `OnAnimActionTakeEffect`。需要中断动作时调用 `StopCurrentAnimAction()`，循环动作也能停。
+
 ### 动画动作列表UI 制作与排错
 
 上面的 [动画动作列表](#动画动作列表) 讲的是**数据**（AnimActionPlayer 上配置了哪些动作）。这一节讲的是**显示这些数据的 UI 预制体**（`UIAnimActionList.prefab`）：玩家把光标移到角色身上时淡入、滚动选择动作的那个列表。
@@ -874,6 +901,7 @@ UIAnimActionList              ← Animator（淡入淡出 / 开合动画）+ UIA
 
   > **自制 UI 预制体要补上这个状态。** 沿用旧预制体（没有 `TriggerTipOnly` 参数）时插件不会报错，Random 类型的提示圈会停在「已淡入但未展开」的形态，并在首次发生时告警一次。
 - 格子预制体（`UIAnimActionListBox.prefab`）挂在 `UIAnimActionScrollList` 的 `Cell Prefab` 上，不要作为子物体预先摆进 Content —— 格子由虚拟滚动按需实例化与复用。
+- **新动作角标**（可选，2.10.0 起）：在格子里放一个角标物体，拖到 `UIAnimActionListBox` 的 `New Mark` 上。显不显示由 `AnimSimulatorManager.IsAnimActionNew` 决定，本系统不记录动作有没有播放过；判定结果变化后调用 `AnimSimulatorManager.NotifyConditionInputsChanged()` 刷新。
 
 #### 操作提示
 

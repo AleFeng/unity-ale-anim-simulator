@@ -29,7 +29,36 @@ namespace Ale.AnimSimulatorSystem
             {
                 button.onClick.AddListener(OnButtonClick);
             }
+
+            // 随物体生灭订阅，而不是随激活状态：条件不满足时本物体会被隐藏，仍要收得到通知才能重新出现。
+            AnimSimulatorManager.OnConditionInputsChanged += RefreshAvailable;
         }
+
+        private void OnDestroy()
+        {
+            AnimSimulatorManager.OnConditionInputsChanged -= RefreshAvailable;
+        }
+
+        #region 条件
+        // 条件是否满足。不满足时隐藏并停止累积。
+        private bool _isAvailable = true;
+
+        // 重新判定条件，并据此显示或隐藏
+        private void RefreshAvailable()
+        {
+            var conditions = _actionProgressBarConfig?.conditions;
+            _isAvailable = conditions == null || conditions.IsEmpty ||
+                           conditions.Evaluate(AnimSimulatorManager.ConditionContext).Passed;
+            if (gameObject.activeSelf != _isAvailable) gameObject.SetActive(_isAvailable);
+        }
+
+        /// <summary>修改 进度值。条件不满足期间不增加；消耗不受影响。</summary>
+        public override void ModifyProgressValue(float valueModify)
+        {
+            if (valueModify > 0f && !_isAvailable) return;
+            base.ModifyProgressValue(valueModify);
+        }
+        #endregion
         
         /// <summary>
         /// 设置信息
@@ -62,6 +91,8 @@ namespace Ale.AnimSimulatorSystem
             // 初始化 进度值与最大值（使 progressValueMax 生效）
             float max = Mathf.Max(1f, _actionProgressBarConfig.progressValueMax);
             InitProgressValue(progressValue, max);
+
+            RefreshAvailable();
         }
 
         /// <summary>

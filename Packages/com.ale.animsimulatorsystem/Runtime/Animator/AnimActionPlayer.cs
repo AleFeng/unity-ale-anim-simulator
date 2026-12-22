@@ -390,6 +390,20 @@ namespace Ale.AnimSimulatorSystem
                                           $"{animAction.actionOperationType} 型，但「动作的交互范围」为 {animAction.actionRange}：" +
                                           $"交互向量长度为 0，播放进度会恒为 0，拖不动也转不动。一般设为 2 左右。" +
                                           $"GameObject={gameObject.name}");
+
+                // 联动动画与主动画同轨时，后起播的那条压栈顶替前一条，主动画等于没播。
+                if (animAction.linkedAnims == null) continue;
+                int mainTrack = animAction.AnimTrack >= 0 ? animAction.AnimTrack : AnimTrackDefault;
+                foreach (var linked in animAction.linkedAnims)
+                {
+                    if (string.IsNullOrEmpty(linked.animName))
+                        AnimSimLog.Warn(this, $"动作 '{animAction.actionName}' 有一条联动动画的「动画名称」为空，播放时会被跳过。" +
+                                              $"GameObject={gameObject.name}");
+                    else if (linked.AnimTrack == mainTrack)
+                        AnimSimLog.Warn(this, $"动作 '{animAction.actionName}' 的联动动画 '{linked.animName}' 与主动画同在轨道 {mainTrack}：" +
+                                              $"两者会互相顶替，请给联动动画换一条轨道。" +
+                                              $"GameObject={gameObject.name}");
+                }
             }
 
             if (hasNonClickAction && animTrackBlendWeight < 1f)
@@ -494,6 +508,48 @@ namespace Ale.AnimSimulatorSystem
         /// 动作完成事件
         /// </summary>
         private Action<AnimActionPlayer> _onActionCompleteEvent;
+
+        /// <summary>任一播放器的动作开始播放。玩家操作与进度条驱动都会触发，每次播放一次。</summary>
+        public static event Action<AnimActionPlayer, AnimAction> OnAnimActionStarted;
+
+        /// <summary>
+        /// 任一播放器的动作<b>生效</b>，用来结算「衣服脱掉了」这类结果。每次播放最多触发一次：
+        /// <list type="bullet">
+        /// <item>点击：开始播放时。</item>
+        /// <item>拖拽 / 按压：进度第一次到达 100% 时。没拉到头、没按到底就松手则不触发。</item>
+        /// <item>旋转：没有终点，不触发。</item>
+        /// </list>
+        /// </summary>
+        public static event Action<AnimActionPlayer, AnimAction> OnAnimActionTakeEffect;
+
+        // 本次播放是否已经触发过「生效」
+        private bool _isTakeEffectRaised;
+
+        private void RaiseTakeEffect()
+        {
+            if (_isTakeEffectRaised || _animActionCurrent == null) return;
+            _isTakeEffectRaised = true;
+            OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent);
+        }
+
+        /// <summary>
+        /// 由玩家驱动进度的动作是否拉到头 / 按到底了。
+        /// <para>目标与当前进度都要到终点：倒放的动作终点是 0，而它起播时的进度正好也是 0，只看当前进度会一开始就误判。</para>
+        /// </summary>
+        private static bool IsProgressAtEnd(EAnimActionOperationType operationType, float target, float current, bool isReverse)
+        {
+            if (operationType != EAnimActionOperationType.Drag && operationType != EAnimActionOperationType.Press) return false;
+            float end = isReverse ? 0f : 1f;
+            return Mathf.Approximately(target, end) && Mathf.Abs(current - end) < 0.001f;
+        }
+
+        // 进度写入之后调用，到终点则触发「生效」
+        private void CheckProgressTakeEffect(float current)
+        {
+            if (_animActionCurrent != null &&
+                IsProgressAtEnd(_animActionCurrent.actionOperationType, _animProgressDampingTarget, current, _animActionCurrent.isReverse))
+                RaiseTakeEffect();
+        }
 
         /// <summary>
         /// 设置 是否允许操作
@@ -609,6 +665,8 @@ namespace Ale.AnimSimulatorSystem
         #region 播放动画-普通模式
         // 播放 动画-普通模式（非循环）时，等待动画完成后调用 动作完成事件回调 的协程。
         private Coroutine _corPlayAnimNormalModeIsLoopOnComplete;
+        // 当前动作的联动动画数据，与 _animDataCurrent 同起同停
+        private readonly List<AnimData> _linkedAnimDatasCurrent = new List<AnimData>();
                 
         /// <summary>
         /// 播放 动画-普通模式
@@ -630,6 +688,9 @@ namespace Ale.AnimSimulatorSystem
                     }
                 }
             );
+            // 联动动画同时起播。不挂完成回调：动作何时结束只由主动画决定。
+            foreach (var linkedData in _linkedAnimDatasCurrent)
+                animator.PlayAnim(linkedData);
 
             // 如果是 循环模式，启动 协程 在动画完成后调用 动作完成事件回调
             if (_animActionCurrent.isLoop)
@@ -922,6 +983,20 @@ namespace Ale.AnimSimulatorSystem
             _animDataCurrent.speed = 0f;
             // 播放动画
             animator.PlayAnim(_animDataCurrent);
+            // 联动动画同样交给玩家驱动进度
+            foreach (var linkedData in _linkedAnimDatasCurrent)
+            {
+                linkedData.isLoop = false;
+                linkedData.speed = 0f;
+                animator.PlayAnim(linkedData);
+            }
+        }
+
+        /// <summary>把同一个进度写入全部联动动画的轨道。</summary>
+        private void SetLinkedAnimsProgress(float progress)
+        {
+            foreach (var linkedData in _linkedAnimDatasCurrent)
+                animator.SetAnimProgress(linkedData.AnimTrack, progress);
         }
 
         /// <summary>
@@ -964,9 +1039,13 @@ namespace Ale.AnimSimulatorSystem
                 _animProgressDampingCurrent = _animProgressDampingTarget; // 直接设置为目标进度值
                 // 直接设置 动画进度值。轨道为空时 SetAnimProgress 返回 false 而非空引用。
                 if (animator)
+                {
                     animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
+                    SetLinkedAnimsProgress(_animProgressDampingTarget);
+                }
                 // 修改 进度条的值
                 ModifyProgressBarsValue(_animProgressDampingTarget - _animProgressDampingStart);
+                CheckProgressTakeEffect(_animProgressDampingTarget);
             }
         }
 
@@ -1033,10 +1112,12 @@ namespace Ale.AnimSimulatorSystem
 
                     // 设置 动画进度值
                     animator.SetAnimProgress(trackIndex, progressNew);
+                    SetLinkedAnimsProgress(progressNew);
                     // 修改 进度条的值
                     ModifyProgressBarsValue(progressNew - _animProgressDampingCurrent);
                     // 更新 当前进度值
                     _animProgressDampingCurrent = progressNew;
+                    CheckProgressTakeEffect(progressNew);
                 },
                 EToolkitEase.Linear, unscaled: false,
                 onComplete: () => _animProgressDampingHandle = default,
@@ -1229,6 +1310,7 @@ namespace Ale.AnimSimulatorSystem
             
             // 标记为正在播放 动画动作
             _isAnimActionPlaying = true;
+            _isTakeEffectRaised = false;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 
             // 记录 当前正在播放的 动画数据
@@ -1242,6 +1324,21 @@ namespace Ale.AnimSimulatorSystem
                 _animActionCurrent.startDelayTime,
                 blendWeight: AnimTrackBlendWeight
             );
+            // 联动动画：播放参数跟随主动画，只换动画名与轨道。每次 new 一份，基类以引用作身份标识。
+            _linkedAnimDatasCurrent.Clear();
+            if (_animActionCurrent.linkedAnims != null)
+                foreach (var linked in _animActionCurrent.linkedAnims)
+                    if (!string.IsNullOrEmpty(linked.animName))
+                        _linkedAnimDatasCurrent.Add(new AnimData
+                        (
+                            linked.animName,
+                            linked.AnimTrack,
+                            _animActionCurrent.isLoop,
+                            _animActionCurrent.isReverse,
+                            _animActionCurrent.clickModeAnimPlaySpeed,
+                            _animActionCurrent.startDelayTime,
+                            blendWeight: AnimTrackBlendWeight
+                        ));
             // 记录动作完成的回调
             if (onActionComplete != null)
                 _onActionCompleteEvent = onActionComplete;
@@ -1281,6 +1378,11 @@ namespace Ale.AnimSimulatorSystem
             // 触发 动作开始的回调
             _onActionStartEvent?.Invoke(this);
             _onActionStartEvent = null; // 清除回调，避免重复调用
+
+            OnAnimActionStarted?.Invoke(this, animAction);
+            // 点击开播即生效；拖拽、按压要等进度到头，见 CheckProgressTakeEffect
+            if (animAction.actionOperationType == EAnimActionOperationType.Click)
+                RaiseTakeEffect();
             
             return true;
         }
@@ -1322,6 +1424,16 @@ namespace Ale.AnimSimulatorSystem
                     StopAnimPressMode();
                     break;
             }
+        }
+        
+        /// <summary>
+        /// 立即停止当前动作及其联动动画，循环动作与操作到一半的动作都会停。没有在播时什么也不做。
+        /// </summary>
+        public void StopCurrentAnimAction()
+        {
+            if (_animActionCurrent == null) return;
+            _isAnimActionPlaying = false;
+            StopAnimActionImmediate();
         }
         
         #region 动画动作 停止：快速连点保护，限制最小时长。
@@ -1371,10 +1483,15 @@ namespace Ale.AnimSimulatorSystem
             StopAllAnimActionRoutines();
 
             if (animator)
-                // 停止动画
+            {
+                // 停止动画。单次播放的联动动画可能已自行播完，此时 StopAnim 查不到它，什么也不做。
                 animator.StopAnim(_animDataCurrent);
+                foreach (var linkedData in _linkedAnimDatasCurrent)
+                    animator.StopAnim(linkedData);
+            }
             else
                 AnimSimLog.Warn(this, $"{gameObject.name} 的动画控制器 未设置。");
+            _linkedAnimDatasCurrent.Clear();
 
             // 触发 动作完成的回调
             _onActionCompleteEvent?.Invoke(this);
@@ -1753,7 +1870,29 @@ namespace Ale.AnimSimulatorSystem
         public bool isReverse;
         [Tooltip("动画动作开始的延迟时间（秒）：在玩家操作后，等待一段时间 再开始播放动画。")]
         public float startDelayTime;
-        
+
+        [Tooltip("联动动画：与主动画同时起播、同时停止，各走各的轨道。\n" +
+                 "用于把一个互动拆成「部位 + 躯干」等多条动画制作的场合。\n" +
+                 "循环 / 反向 / 速度 / 延时跟随本动作；拖拽 / 旋转 / 按压时进度也同步写入。")]
+        public LinkedAnim[] linkedAnims;
+
+        /// <summary>
+        /// 联动动画：随主动画一起起播、停止的另一条动画。
+        /// </summary>
+        [Serializable]
+        public struct LinkedAnim
+        {
+            [Tooltip("动画名称：与主动画的「动画名称」规则相同。")]
+            public string animName;
+            [Tooltip("动画轨道：须与主动画的轨道不同，否则两者在同一轨道上互相顶替。")]
+            public EAnimTrack animTrack;
+            [Tooltip("动画子轨道。"), Range(0, 9)]
+            public int animTrackSub;
+
+            /// <summary>完整轨道号：主轨道 * 10 + 子轨道。</summary>
+            public int AnimTrack => (int)animTrack * 10 + animTrackSub;
+        }
+
         [Header("选择类型-随机")]
         [Tooltip("随机权重：当选择类型为 随机时，权重较高的动作被选择的概率更大。")]
         public int randomTypeWeight = 100;

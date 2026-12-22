@@ -129,7 +129,7 @@ namespace Ale.AnimSimulatorSystem
                     // 另一个槽位上，数据索引不变。此前是在这里把数据翻过来，于是「第几条」在数据层
                     // 与配置层含义相反，读代码时得时刻记着这层反转。
                     for (int i = 0; i < allAnimActions.Count; i++)
-                        _animActionContentList.Add(new UIAnimActionListBoxContent(allAnimActions[i]));
+                        _animActionContentList.Add(new UIAnimActionListBoxContent(allAnimActions[i], _animActionPlayerCurrent));
                 }
             }
 
@@ -157,7 +157,7 @@ namespace Ale.AnimSimulatorSystem
         }
 
         /// <summary>
-        /// 条件所依赖的输入（进度条读数 / 等级）发生变化：重新求值一遍，条数变了就刷新列表。
+        /// 条件所依赖的输入发生变化：重新求值一遍，可见的动作变了就刷新列表。
         ///
         /// <para>取代了旧的「条件不满足时登记回调、满足后把该条增量插进来」——那套以活着的 UI 组件的
         /// <c>GetHashCode()</c> 为字典键，且每次检查都会把回调置空再只留最新一个订阅者。
@@ -167,11 +167,19 @@ namespace Ale.AnimSimulatorSystem
         {
             if (!_animActionPlayerCurrent) return;
 
-            // 只有条数变化才动列表，避免每次进度条跳动都重建一遍
-            int countNow = _animActionPlayerCurrent.GetAnimActionsMeetConditions().Count;
-            if (countNow == _animActionContentList.Count) return;
+            // 可见的动作没变就不动列表，避免每次进度条跳动都重建一遍
+            if (IsSameActions(_animActionContentList, _animActionPlayerCurrent.GetAnimActionsMeetConditions())) return;
 
             RebuildListContents(preserveScroll: true);
+        }
+
+        // 逐条比较而不是只比条数：条件互斥的两条动作此消彼长时，条数不变但内容换了。
+        private static bool IsSameActions(List<UIAnimActionListBoxContent> shown, List<AnimAction> actions)
+        {
+            if (shown.Count != actions.Count) return false;
+            for (int i = 0; i < actions.Count; i++)
+                if (shown[i].AnimAction != actions[i]) return false;
+            return true;
         }
         #endregion
         

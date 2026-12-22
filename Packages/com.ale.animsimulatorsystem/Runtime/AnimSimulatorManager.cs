@@ -33,14 +33,40 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         public static event Action OnConditionInputsChanged;
 
-        // 判定器通过它拿到本管理器提供的读侧数据
+        /// <summary>
+        /// 通知「条件的输入变了」：让动作列表、动作进度条重新判定一遍。
+        /// <para>进度条读数变化时本系统会自己通知；条件若还依赖外部数据（经 <see cref="RegisterConditionService{T}"/>
+        /// 注入的姿势、服装标签等），或「新动作」的判定结果变了，由外部在变化后调用。</para>
+        /// </summary>
+        public static void NotifyConditionInputsChanged() => OnConditionInputsChanged?.Invoke();
+
+        // 外部注入的条件数据源
+        private readonly ConditionContext _externalConditionServices = new ConditionContext();
+
+        /// <summary>
+        /// 注入一个供条件判定器取用的数据源，例如 <c>IGameplayTagSource</c>。同类型后注册的覆盖先注册的，注册后立即重新判定。
+        /// <para>按 <typeparamref name="T"/> 精确登记：判定器按接口取用，请按接口类型注册。</para>
+        /// </summary>
+        public void RegisterConditionService<T>(T service) where T : class
+        {
+            _externalConditionServices.RegisterService(service);
+            NotifyConditionInputsChanged();
+        }
+
+        /// <summary>撤销 <see cref="RegisterConditionService{T}"/> 注入的数据源，并立即重新判定。</summary>
+        public void UnregisterConditionService<T>() where T : class
+        {
+            if (_externalConditionServices.UnregisterService<T>()) NotifyConditionInputsChanged();
+        }
+
+        // 判定器通过它取数据：先查外部注入的，再回落到本管理器自己提供的读侧数据
         private sealed class AnimSimConditionContext : IConditionContext
         {
             private readonly AnimSimulatorManager _owner;
             public AnimSimConditionContext(AnimSimulatorManager owner) { _owner = owner; }
 
             public object Subject => _owner;
-            public T GetService<T>() where T : class => _owner as T;
+            public T GetService<T>() where T : class => _owner._externalConditionServices.GetService<T>() ?? _owner as T;
         }
 
         private IConditionContext _conditionContext;
@@ -55,6 +81,12 @@ namespace Ale.AnimSimulatorSystem
                 return instance._conditionContext ??= new AnimSimConditionContext(instance);
             }
         }
+
+        /// <summary>
+        /// 判断某个动作对玩家来说是不是「新」的，决定列表项上显不显示新动作角标。为 <c>null</c>（默认）时一律不显示。
+        /// <para>本系统不记录动作有没有播放过，由外部提供判定。判定结果变化后调用 <see cref="NotifyConditionInputsChanged"/> 刷新角标。</para>
+        /// </summary>
+        public static Func<AnimActionPlayer, AnimAction, bool> IsAnimActionNew { get; set; }
 
         /// <summary>取某条等级进度条的当前等级。</summary>
         public bool TryGetLevel(string progressName, out int level)
@@ -1278,8 +1310,7 @@ namespace Ale.AnimSimulatorSystem
 
             // 进度条读数是动作解锁条件的唯一输入，改完广播一次让使用方重新求值。
             // 等级变化也走这条路——升级结算是由进度值变化触发的。
-            var handler = OnConditionInputsChanged;
-            if (handler != null) handler.Invoke();
+            NotifyConditionInputsChanged();
         }
         
         /// <summary>

@@ -555,13 +555,13 @@ namespace Ale.AnimSimulatorSystem
                 intervalDelay = Mathf.Max(0.001f, intervalDelay); // 最小等待时间保护
                 // owner 传 this：本组件被销毁后调度自动中止，不会再对已失效的渲染器下发播放。
                 dicTrackToHandle[trackIndex] =
-                    ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, owner: this);
+                    ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, unscaled: false, owner: this);
             }
 
             // 处理初始延迟
             if (animDataOnce.startDelayTime > 0f)
                 dicTrackToHandle[trackIndex] =
-                    ToolkitTween.DelayedCall(animDataOnce.startDelayTime, ScheduleNextLoop, owner: this);
+                    ToolkitTween.DelayedCall(animDataOnce.startDelayTime, ScheduleNextLoop, unscaled: false, owner: this);
             else
                 ScheduleNextLoop();
         }
@@ -638,7 +638,7 @@ namespace Ale.AnimSimulatorSystem
                 {
                     _animStartDelayHandleMap.Remove(animData);
                     PlayAnimImmediate(rendererParam, animData, onOncePlayComplete);
-                }, owner: this);
+                }, unscaled: false, owner: this);
                 // 仅登记真正在途的延时。句柄无效时不登记，
                 // 否则这条记录会永久卡住该动画数据——上面的 ContainsKey 会让后续播放一律提前返回。
                 if (delayHandle.IsActive) _animStartDelayHandleMap.Add(animData, delayHandle);
@@ -820,6 +820,7 @@ namespace Ale.AnimSimulatorSystem
             // 同一条数据不重复排期
             CancelOnceComplete(animData);
 
+            // unscaled: false —— 动画本身受 timeScale 影响，计时要跟着它走，否则暂停期间动画没动、动作却提前播完了。
             // owner 传 this，组件销毁后不再回调
             var handle = ToolkitTween.DelayedCall(duration / speed, () =>
             {
@@ -828,7 +829,7 @@ namespace Ale.AnimSimulatorSystem
                 StopAnim(animData);
                 // 触发回调
                 onOncePlayComplete?.Invoke(animData);
-            }, owner: this);
+            }, unscaled: false, owner: this);
 
             if (handle.IsActive) _animOnceCompleteHandleMap[animData] = handle;
         }

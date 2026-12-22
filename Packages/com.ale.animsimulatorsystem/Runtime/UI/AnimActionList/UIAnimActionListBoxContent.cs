@@ -23,15 +23,21 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         public AnimAction AnimAction => _animAction;
         private AnimAction _animAction;
+        private readonly AnimActionPlayer _animActionPlayer;
+
+        /// <summary>是否显示新动作角标。每次读取都现查，见 <see cref="AnimSimulatorManager.IsAnimActionNew"/>。</summary>
+        public bool IsNew => AnimSimulatorManager.IsAnimActionNew?.Invoke(_animActionPlayer, _animAction) ?? false;
 
         /// <summary>
         /// 构造函数
         /// </summary>
         /// <param name="animAction">动画动作</param>
-        public UIAnimActionListBoxContent(AnimAction animAction)
+        /// <param name="animActionPlayer">动作所属的播放器</param>
+        public UIAnimActionListBoxContent(AnimAction animAction, AnimActionPlayer animActionPlayer = null)
         {
             // 设置 关联的 动画动作
             _animAction = animAction;
+            _animActionPlayer = animActionPlayer;
 
             // 设置 动画动作 名称
             uiDisplayActionName = animAction.uiDisplayActionName;

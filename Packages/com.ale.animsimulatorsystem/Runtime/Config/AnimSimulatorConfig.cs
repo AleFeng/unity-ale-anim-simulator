@@ -1,4 +1,5 @@
 using System;
+using Ale.Condition;
 using Ale.Toolkit.Runtime;
 using UnityEngine;
 
@@ -268,6 +269,10 @@ namespace Ale.AnimSimulatorSystem
         
         [Tooltip("动作播放 配置组")]
         public ActionPlayConfig[] actionPlayConfigs;
+
+        [Header("条件 设置")]
+        [Tooltip("条件：全部满足时才显示这条进度条并累积进度；不满足时隐藏，已有进度保留、不再增加。留空即为无条件。")]
+        public ConditionExpression conditions = new ConditionExpression();
 
         /// <inheritdoc/>
         public override UIBaseProgressBar ResolvePrefab(AnimSimulatorConfig config)
