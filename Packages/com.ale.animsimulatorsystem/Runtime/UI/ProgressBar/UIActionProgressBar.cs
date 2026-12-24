@@ -29,9 +29,6 @@ namespace Ale.AnimSimulatorSystem
             {
                 button.onClick.AddListener(OnButtonClick);
             }
-
-            // 随物体生灭订阅，而不是随激活状态：条件不满足时本物体会被隐藏，仍要收得到通知才能重新出现。
-            AnimSimulatorManager.OnConditionInputsChanged += RefreshAvailable;
         }
 
         private void OnDestroy()
@@ -46,6 +43,9 @@ namespace Ale.AnimSimulatorSystem
         // 重新判定条件，并据此显示或隐藏
         private void RefreshAvailable()
         {
+            // 从未激活过的物体销毁时不会走 OnDestroy，订阅会留在静态事件上，这里自己摘掉。
+            if (!this) { AnimSimulatorManager.OnConditionInputsChanged -= RefreshAvailable; return; }
+
             var conditions = _actionProgressBarConfig?.conditions;
             _isAvailable = conditions == null || conditions.IsEmpty ||
                            conditions.Evaluate(AnimSimulatorManager.ConditionContext).Passed;
@@ -92,6 +92,10 @@ namespace Ale.AnimSimulatorSystem
             float max = Mathf.Max(1f, _actionProgressBarConfig.progressValueMax);
             InitProgressValue(progressValue, max);
 
+            // 订阅放在这里而不是 Awake：管理器初始化时 Canvas 是隐藏的，Awake 不会执行；
+            // 条件不满足又会把本物体隐藏，Awake 就永远等不到，进度条再也不会出现。
+            AnimSimulatorManager.OnConditionInputsChanged -= RefreshAvailable;
+            AnimSimulatorManager.OnConditionInputsChanged += RefreshAvailable;
             RefreshAvailable();
         }
 
