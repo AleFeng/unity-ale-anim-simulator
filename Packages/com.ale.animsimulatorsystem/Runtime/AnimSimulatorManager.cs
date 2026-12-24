@@ -868,6 +868,16 @@ namespace Ale.AnimSimulatorSystem
                 
                 // 结束拖拽
                 _isDragging = false;
+
+                // 拖拽途中悬停对象变过的话，ReplaceAnimActionPlayer 只把旧的设为不可操作、不会打开新的；
+                // 松手时光标停在哪个播放器上，就在这里补开，否则要把光标移出去再移回来才能再点。
+                if (_animActionPlayerHover)
+                {
+                    _animActionPlayerHover.SetIsCanOperate(true);
+                    // 还在播的不在这里开列表：起播时列表被淡出，要等动作完成的回调再淡入。
+                    if (!_animActionPlayerPlayingList.Contains(_animActionPlayerHover))
+                        OpenCloseAnimActionList(_animActionPlayerHover, true);
+                }
             }
         }
         
