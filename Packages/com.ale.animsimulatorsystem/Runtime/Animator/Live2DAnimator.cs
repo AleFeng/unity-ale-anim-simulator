@@ -635,7 +635,7 @@ namespace Ale.AnimSimulatorSystem
         // 而剪辑的本地时间并不随倍率缩短——5 倍速时动作只播前五分之一就停住。
         //
         // 【做法】
-        // 剪辑：把倍率设在播放图的根节点上，整张图一起变速，与每条动作自己的速度相乘。
+        // 剪辑：把倍率设在播放图的层混合器上，各层一起变速，与每条动作自己的速度相乘。
         // 交叉淡化：Cubism 用 Time.time 减去动作里记的几个时刻来算，没有倍率可设。
         // 逐帧把这几个时刻往回拨「多走的那一段」，等于让它的时钟也按倍率走。
         //
@@ -654,8 +654,8 @@ namespace Ale.AnimSimulatorSystem
             foreach (var fadeState in live2DMotionController.GetFadeStates())
             {
                 if (!(fadeState is CubismMotionLayer layer) || !layer.PlayableOutput.IsValid()) continue;
-                layer.PlayableOutput.GetGraph().GetRootPlayable(0).SetSpeed(PlaybackRate);
-                return; // 各层同属一张图
+                layer.PlayableOutput.GetOutput(0).SetSpeed(PlaybackRate); // 各层都接在同一个层混合器上
+                return;
             }
         }
 

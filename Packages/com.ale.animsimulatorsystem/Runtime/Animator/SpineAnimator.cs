@@ -124,19 +124,15 @@ namespace Ale.AnimSimulatorSystem
                 // 限制 混合时间 不超过 最大混合时间。避免 动画播放效果异常
                 trackEntryPlay.MixDuration = maxMixDuration;
 
-            // 设置 初始进度值。若反转，则从结束位置起、速度取负。
-            if (animData.isReverse)
-            {
-                trackEntryPlay.TrackTime = anim.Duration;
-                trackEntryPlay.TimeScale = -Mathf.Abs(animData.speed);
-            }
-            else
-            {
-                trackEntryPlay.TrackTime = 0f;
-                trackEntryPlay.TimeScale = Mathf.Abs(animData.speed);
-            }
-
+            ApplyDirectionAndSpeed(trackEntryPlay, animData.isReverse, Mathf.Abs(animData.speed));
             return true;
+        }
+
+        // 设置 初始进度值与速度。若反转，则从结束位置起、速度取负。
+        private static void ApplyDirectionAndSpeed(TrackEntry trackEntry, bool isReverse, float speed)
+        {
+            trackEntry.TrackTime = isReverse ? trackEntry.Animation.Duration : 0f;
+            trackEntry.TimeScale = isReverse ? -speed : speed;
         }
 
         // 已经乘过播放倍率的骨架。倍率乘在 timeScale 上，会再与每条动画自己的速度相乘
@@ -173,8 +169,10 @@ namespace Ale.AnimSimulatorSystem
                 if (anim != null)
                 {
                     var trackEntryResume = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, true);
-                    // 恢复出来的是一条新的 TrackEntry，权重不会自己继承，须按被恢复那条的配置重设
+                    // 恢复出来的是一条新的 TrackEntry，权重、方向与速度都不会自己继承，须按被恢复那条的配置重设
                     ApplyBlendWeight(trackEntryResume, resumeAnimData.BlendWeight);
+                    ApplyDirectionAndSpeed(trackEntryResume, resumeAnimData.isReverse,
+                        Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)));
                     return;
                 }
             }
