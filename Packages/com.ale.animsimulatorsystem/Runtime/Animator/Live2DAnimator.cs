@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 #if ASS_LIVE2D
 using Ale.Toolkit.Runtime;
@@ -754,6 +755,74 @@ namespace Ale.AnimSimulatorSystem
         }
 
         #endregion
+
+        #endregion
+
+        #region 按相机的层遮罩渲染
+
+        //
+        // 【为什么需要】
+        // Cubism 5 SDK R5 起在 URP 下由 CubismRenderPassFeature 自己画模型，<b>不经过相机剔除</b>：
+        // 每台相机（含相机栈里的 Overlay 相机）都会把场上全部模型画一遍，不看 cullingMask。
+        // 场景里多一台只渲染 UI 层的相机，画面里就会多出一个大小、位置都不对的角色。
+        //
+        // 【做法】
+        // 那个通道会跳过 MeshRenderer 被禁用的部件。于是在每台相机开始渲染时，把它的层遮罩不含的部件临时关掉，
+        // 渲染结束立刻开回来，让模型与普通物体一样遵守 cullingMask。
+        // 只在运行期生效；内置管线与更早的 SDK 走常规剔除，本来就遵守，这里不会多做什么。
+        //
+
+        // 当前相机渲染期间被临时关掉的部件
+        private readonly List<MeshRenderer> _hiddenFromCamera = new List<MeshRenderer>();
+        // 本组件用到的全部模型：默认渲染器 + 各状态自己指定的
+        private readonly HashSet<CubismRenderController> _renderControllers = new HashSet<CubismRenderController>();
+
+        private void OnEnable()
+        {
+            _renderControllers.Clear();
+            if (live2DRenderController) _renderControllers.Add(live2DRenderController);
+            foreach (var data in EnumerateStateDatas())
+                if (data.renderer) _renderControllers.Add(AsRenderController(data.renderer));
+
+            RenderPipelineManager.beginCameraRendering += HideFromCamera;
+            RenderPipelineManager.endCameraRendering   += RestoreAfterCamera;
+        }
+
+        private void OnDisable()
+        {
+            RenderPipelineManager.beginCameraRendering -= HideFromCamera;
+            RenderPipelineManager.endCameraRendering   -= RestoreAfterCamera;
+            RestoreHidden();
+        }
+
+        private void HideFromCamera(ScriptableRenderContext context, Camera cam)
+        {
+            int cullingMask = cam.cullingMask;
+            foreach (var controller in _renderControllers)
+            {
+                var parts = controller ? controller.Renderers : null;
+                if (parts == null) continue;
+                foreach (var part in parts)
+                {
+                    // 先比层：绝大多数相机看得见模型，到这一步就结束了
+                    if (!part || (cullingMask & (1 << part.gameObject.layer)) != 0) continue;
+                    var meshRenderer = part.MeshRenderer;
+                    if (!meshRenderer || !meshRenderer.enabled) continue; // 本来就没显示的不碰，免得恢复时把它打开
+
+                    meshRenderer.enabled = false;
+                    _hiddenFromCamera.Add(meshRenderer);
+                }
+            }
+        }
+
+        private void RestoreAfterCamera(ScriptableRenderContext context, Camera cam) => RestoreHidden();
+
+        private void RestoreHidden()
+        {
+            foreach (var meshRenderer in _hiddenFromCamera)
+                if (meshRenderer) meshRenderer.enabled = true;
+            _hiddenFromCamera.Clear();
+        }
 
         #endregion
 
