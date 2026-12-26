@@ -297,6 +297,8 @@ Live2D Cubism SDK for Unity **不是 UPM 包**：官方以 `.unitypackage` 分�
 | **HDR Precision = 64 Bits**（或索性关掉 HDR） | 同上，`Quality > HDR` 下 | **除 Live2D 模型外满屏漆黑** —— 背景、Spine 角色等在模型绘制前画的东西全被抹掉 |
 | 需要位于模型**之后**的东西必须走**不透明队列**（`renderQueue < 2500`） | 该物体的材质 | 它会**盖住 Live2D 模型** |
 
+前两项由编辑器自动检查（2.11.0 起）：每次启动 Unity 或重新编译后，当前构建平台用得到的画质档里有漏配的，会在控制台给出警告和修改位置。渲染器不必就是 `CubismURPRenderer.asset`，在自己的渲染器上添加 `Cubism Render Pass Feature` 也可以。第三项要看具体材质，查不了，仍需自己留意。
+
 后两项都源自 Cubism 的绘制方式，值得说清楚——踩上了很难自己想明白：
 
 - **为什么 HDR 必须 64 位**：Cubism 把模型画进一张**离屏 RT**，再用 `Blend One OneMinusSrcAlpha`（预乘 alpha）把它 blit 回相机颜色缓冲。这张 RT 的格式**从相机颜色格式派生**，而 URP 在「HDR 开 + 32 位精度」下用的是 `B10G11R11_UFloat`——**没有 alpha 通道**。采样出的 alpha 恒为 1，混合式退化成 `dst = src`，于是**整屏被 RT 覆盖**，空白处就是纯黑。改 64 位（`R16G16B16A16`）后 alpha 通道回来，混合才正常。
