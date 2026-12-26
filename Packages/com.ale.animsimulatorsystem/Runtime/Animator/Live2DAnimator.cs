@@ -570,13 +570,24 @@ namespace Ale.AnimSimulatorSystem
             _trackPlayState.Remove(trackIndex);
 
             // 采样通道不经层混合器，权重淡化对它无意义，维持直接停。
-            // 停完不 return——恢复的那条永远走原生通道，仍要落入下面的恢复分支。
+            // 停完不 return——仍要落入下面的恢复分支。
             if (state.isScrub)
+            {
+                // 播完的回调可能赶在这一帧的推进之前，补推一次，否则倒放会停在差一帧到头的地方
+                if (state.reverseSpeed > 0f && !state.isLoop)
+                {
+                    AdvanceReverse(state);
+                    SampleClip(state.renderController, state);
+                }
                 StopNativeOnLayer(state.layerIndex);
+            }
 
             // 栈里还压着上一条：恢复播放它（循环）
             if (resumeAnimData != null)
             {
+                // 反向的走不了下面的原生通道，从头起播
+                if (resumeAnimData.isReverse && PlayAnimOnRenderer(rendererParam, resumeAnimData, trackIndex)) return;
+
                 var clip = FindClip(resumeAnimData.ResolveAnimName());
                 if (clip && live2DMotionController)
                 {
