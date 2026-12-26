@@ -94,7 +94,7 @@ Spine 与 Live2D 只负责把动画**播出来**，而「玩家摸一下角色�
 - 光标操作输入（点击 / 拖拽 / 旋转 / 按压）依赖 `com.unity.inputsystem` 与 `ATK_INPUT_SYSTEM` 宏。
 
 ### 必需：Ale Toolkit
-本插件构建于 **[Ale Toolkit](https://github.com/AleFeng/unity-ale-toolkit)**（`com.ale.toolkit`，**≥ 1.7.8**）之上，用到的底层能力：
+本插件构建于 **[Ale Toolkit](https://github.com/AleFeng/unity-ale-toolkit)**（`com.ale.toolkit`，**≥ 2.9.0**）之上，用到的底层能力：
 
 | toolkit 能力 | 插件中的用途 |
 |---|---|

@@ -108,6 +108,8 @@ namespace Ale.AnimSimulatorSystem
                 return false;
             }
 
+            FollowPlaybackRate(skeletonAnimation);
+
             // 设置动画
             var trackEntryPlay = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, animData.isLoop);
             if (trackEntryPlay == null) return false;
@@ -135,6 +137,23 @@ namespace Ale.AnimSimulatorSystem
             }
 
             return true;
+        }
+
+        // 已经乘过播放倍率的骨架。倍率乘在 timeScale 上，会再与每条动画自己的速度相乘
+        private readonly HashSet<SkeletonAnimation> _rateFollowers = new HashSet<SkeletonAnimation>();
+
+        private void FollowPlaybackRate(SkeletonAnimation skeletonAnimation)
+        {
+            if (_rateFollowers.Add(skeletonAnimation)) skeletonAnimation.timeScale *= PlaybackRate;
+        }
+
+        /// <inheritdoc/>
+        protected override void OnPlaybackRateChanged(float rateOld)
+        {
+            // 按比例改而不是直接赋值：预制体上可能本来就配了不为 1 的 timeScale
+            foreach (var skeletonAnimation in _rateFollowers)
+                if (skeletonAnimation) skeletonAnimation.timeScale = skeletonAnimation.timeScale / rateOld * PlaybackRate;
+            if (spineSkeletonAnimation) FollowPlaybackRate(spineSkeletonAnimation);
         }
 
         /// <inheritdoc/>

@@ -4,6 +4,21 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.12.0] - 2026-12-26
+
+**角色动画可以整体变速。**
+
+> ⚠️ **最低 toolkit 版本升至 `com.ale.toolkit` ≥ 2.9.0**（用到 `ToolkitTweenHandle.SetSpeed`），更早的版本编译不过。
+
+### 新增
+
+- **`AnimatorBase.PlaybackRate`**（默认 1）：给一个角色的动画整体加速或减速，Spine / Live2D / Unity 三个后端都支持。与每条动画自己的 `Speed` 相乘，对正在播的和之后起播的都生效；起播延迟、循环间隔、单次播放完成的回调与淡入淡出一起跟随。用法见 README「播放倍率」。
+- **`AnimatorBase.OnPlaybackRateChanged`** 与 **`AtPlaybackRate`**：自己写动画后端时，在前者里给正在播的动画变速，用后者让新建的补间跟随倍率。逐帧自己推进时间的后端直接乘 `PlaybackRate` 即可，两个都不必用。
+
+### 兼容
+
+- **无预制体改动**。不设 `PlaybackRate` 时表现与 2.11.0 完全相同。
+
 ## [2.11.0] - 2026-12-26
 
 **补齐 Live2D 后端与另外两个后端的差距。**

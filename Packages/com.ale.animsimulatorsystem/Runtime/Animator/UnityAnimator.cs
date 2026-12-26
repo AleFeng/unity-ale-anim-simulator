@@ -542,7 +542,7 @@ namespace Ale.AnimSimulatorSystem
             _trackKeyScratch.Clear();
             foreach (var kv in _trackPlay) _trackKeyScratch.Add(kv.Key);
 
-            float deltaTime = Time.deltaTime;
+            float deltaTime = Time.deltaTime * PlaybackRate;
             int frame = Time.frameCount;
 
             foreach (int trackIndex in _trackKeyScratch)

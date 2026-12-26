@@ -150,6 +150,49 @@ namespace Ale.AnimSimulatorSystem
 
         #endregion
 
+        #region 播放倍率
+
+        private float _playbackRate = 1f;
+
+        /// <summary>
+        /// 播放倍率，默认 1。与每条动画自己配的速度相乘，对正在播的和之后起播的都生效，改回 1 即恢复原速。
+        /// <para>起播延时、循环间隔、单次播放完成的计时与淡入淡出一起跟随，动作播完与完成回调始终对得上。</para>
+        /// <para>不大于 0 的值会被忽略——要停住动画请用 <c>Time.timeScale</c>。</para>
+        /// </summary>
+        public float PlaybackRate
+        {
+            get => _playbackRate;
+            set
+            {
+                if (!(value > 0f) || value == _playbackRate) return; // 写成 !(>) 是为了把 NaN 也挡掉
+                float rateOld = _playbackRate;
+                _playbackRate = value;
+
+                foreach (var handle in _animStartDelayHandleMap.Values) handle.SetSpeed(value);
+                foreach (var handle in _animOnceCompleteHandleMap.Values) handle.SetSpeed(value);
+                foreach (var handle in _dicRendererFadeHandle.Values) handle.SetSpeed(value);
+                foreach (var dicTrackToHandle in _dicRendererTrackToLoopHandle.Values)
+                    foreach (var handle in dicTrackToHandle.Values) handle.SetSpeed(value);
+
+                OnPlaybackRateChanged(rateOld);
+            }
+        }
+
+        /// <summary>
+        /// 倍率变化时调用，此刻 <see cref="PlaybackRate"/> 已是新值。后端在这里给正在播的动画变速。
+        /// 逐帧自己推进时间的后端直接在推进时乘 <see cref="PlaybackRate"/> 即可，不必重写。
+        /// </summary>
+        protected virtual void OnPlaybackRateChanged(float rateOld) { }
+
+        /// <summary>让一条新建的补间 / 延时跟随当前倍率。</summary>
+        protected ToolkitTweenHandle AtPlaybackRate(ToolkitTweenHandle handle)
+        {
+            handle.SetSpeed(_playbackRate);
+            return handle;
+        }
+
+        #endregion
+
         #region 生命周期
 
         /// <summary>默认渲染器。<c>Awake</c> 时由 <see cref="ResolveDefaultRenderer"/> 解析。</summary>
@@ -555,13 +598,13 @@ namespace Ale.AnimSimulatorSystem
                 intervalDelay = Mathf.Max(0.001f, intervalDelay); // 最小等待时间保护
                 // owner 传 this：本组件被销毁后调度自动中止，不会再对已失效的渲染器下发播放。
                 dicTrackToHandle[trackIndex] =
-                    ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, unscaled: false, owner: this);
+                    AtPlaybackRate(ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, unscaled: false, owner: this));
             }
 
             // 处理初始延迟
             if (animDataOnce.startDelayTime > 0f)
                 dicTrackToHandle[trackIndex] =
-                    ToolkitTween.DelayedCall(animDataOnce.startDelayTime, ScheduleNextLoop, unscaled: false, owner: this);
+                    AtPlaybackRate(ToolkitTween.DelayedCall(animDataOnce.startDelayTime, ScheduleNextLoop, unscaled: false, owner: this));
             else
                 ScheduleNextLoop();
         }
@@ -634,11 +677,11 @@ namespace Ale.AnimSimulatorSystem
             {
                 if (_animStartDelayHandleMap.ContainsKey(animData)) return;
                 // owner 传 this：本组件被销毁后延时自动作废，不会再对已失效的渲染器下发播放。
-                var delayHandle = ToolkitTween.DelayedCall(animData.startDelayTime, () =>
+                var delayHandle = AtPlaybackRate(ToolkitTween.DelayedCall(animData.startDelayTime, () =>
                 {
                     _animStartDelayHandleMap.Remove(animData);
                     PlayAnimImmediate(rendererParam, animData, onOncePlayComplete);
-                }, unscaled: false, owner: this);
+                }, unscaled: false, owner: this));
                 // 仅登记真正在途的延时。句柄无效时不登记，
                 // 否则这条记录会永久卡住该动画数据——上面的 ContainsKey 会让后续播放一律提前返回。
                 if (delayHandle.IsActive) _animStartDelayHandleMap.Add(animData, delayHandle);
@@ -821,14 +864,14 @@ namespace Ale.AnimSimulatorSystem
 
             // unscaled: false —— 动画本身受 timeScale 影响，计时要跟着它走，否则暂停期间动画没动、动作却提前播完了。
             // owner 传 this，组件销毁后不再回调
-            var handle = ToolkitTween.DelayedCall(duration / speed, () =>
+            var handle = AtPlaybackRate(ToolkitTween.DelayedCall(duration / speed, () =>
             {
                 _animOnceCompleteHandleMap.Remove(animData);
                 // 停止播放。从 正在播放的动画列表中移除。
                 StopAnim(animData);
                 // 触发回调
                 onOncePlayComplete?.Invoke(animData);
-            }, unscaled: false, owner: this);
+            }, unscaled: false, owner: this));
 
             if (handle.IsActive) _animOnceCompleteHandleMap[animData] = handle;
         }
@@ -890,7 +933,7 @@ namespace Ale.AnimSimulatorSystem
             // fadeDur 恒 > 0，故 To() 必定异步推进、完成回调不会在本方法返回前触发——
             // 下面那行「登记新句柄」才不会被回调里的 Remove 抢先。
             // owner 传 this：本组件被销毁后补间自动作废，不再向已失效的渲染器写透明度。
-            var handleFadeNew = ToolkitTween.To(startAlpha, targetAlpha, fadeDur,
+            var handleFadeNew = AtPlaybackRate(ToolkitTween.To(startAlpha, targetAlpha, fadeDur,
                 x => SetRendererAlpha(rendererParam, x),
                 EToolkitEase.Linear,
                 onComplete: () =>
@@ -916,7 +959,7 @@ namespace Ale.AnimSimulatorSystem
                     // 移除记录
                     _dicRendererFadeHandle.Remove(rendererParam);
                 },
-                owner: this);
+                owner: this));
 
             _dicRendererFadeHandle[rendererParam] = handleFadeNew;
         }
@@ -958,7 +1001,7 @@ namespace Ale.AnimSimulatorSystem
         #region 清除与销毁
 
         /// <summary>
-        /// 销毁动画：淡出隐藏，并返回需要等待的延迟时间（秒）。
+        /// 销毁动画：淡出隐藏，并返回需要等待的延迟时间（秒，按原速计，未除以 <see cref="PlaybackRate"/>）。
         /// </summary>
         public bool DestroyAnim(out float delay)
         {

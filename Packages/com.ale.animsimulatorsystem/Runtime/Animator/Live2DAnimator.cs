@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 #if ASS_LIVE2D
+using UnityEngine.Playables;
 using Ale.Toolkit.Runtime;
 using Live2D.Cubism.Core;
 using Live2D.Cubism.Framework.Motion;
@@ -404,6 +405,7 @@ namespace Ale.AnimSimulatorSystem
             // PriorityForce：本系统自己管轨道与覆盖关系，不希望被 Cubism 的优先级二次拦截
             live2DMotionController.PlayAnimation(clip, layerIndex,
                 CubismMotionPriority.PriorityForce, animData.isLoop, speed);
+            ApplyGraphRate();
             _trackPlayState[trackIndex] = stateNew;
             return true;
         }
@@ -495,7 +497,7 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
-            var handle = ToolkitTween.To(GetLayerWeight(layerIndex), to, duration,
+            var handle = AtPlaybackRate(ToolkitTween.To(GetLayerWeight(layerIndex), to, duration,
                 x => SetLayerWeightImmediate(layerIndex, x),
                 EToolkitEase.Linear,
                 onComplete: () =>
@@ -504,7 +506,7 @@ namespace Ale.AnimSimulatorSystem
                     SetLayerWeightImmediate(layerIndex, to);
                     onComplete?.Invoke();
                 },
-                owner: this);
+                owner: this));
 
             // owner 已死等场合 To 返回无效句柄且不跑回调，按瞬置兜底
             if (handle.IsActive) _layerWeightTween[layerIndex] = handle;
@@ -597,6 +599,7 @@ namespace Ale.AnimSimulatorSystem
                     TweenLayerWeight(state.layerIndex, resumeAnimData.BlendWeight, live2DLayerFadeDuration);
                     live2DMotionController.PlayAnimation(clip, state.layerIndex,
                         CubismMotionPriority.PriorityForce, true, Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)));
+                    ApplyGraphRate();
                     _trackPlayState[trackIndex] = new FTrackPlayState
                     {
                         layerIndex = state.layerIndex, clip = clip,
@@ -624,6 +627,60 @@ namespace Ale.AnimSimulatorSystem
                 StopNativeOnLayer(state.layerIndex);
             }
         }
+
+        #region 播放倍率
+        //
+        // 【为什么不用 CubismMotionController.SetAnimationSpeed】
+        // 它把结束时刻算成了「剩余时间」（漏加当前时间），又把剪辑时长除以倍率，
+        // 而剪辑的本地时间并不随倍率缩短——5 倍速时动作只播前五分之一就停住。
+        //
+        // 【做法】
+        // 剪辑：把倍率设在播放图的根节点上，整张图一起变速，与每条动作自己的速度相乘。
+        // 交叉淡化：Cubism 用 Time.time 减去动作里记的几个时刻来算，没有倍率可设。
+        // 逐帧把这几个时刻往回拨「多走的那一段」，等于让它的时钟也按倍率走。
+        //
+
+        /// <inheritdoc/>
+        protected override void OnPlaybackRateChanged(float rateOld)
+        {
+            foreach (var handle in _layerWeightTween.Values) handle.SetSpeed(PlaybackRate);
+            ApplyGraphRate();
+        }
+
+        // 控制器每次启用都会重建播放图，故起播之后也要补设一次
+        private void ApplyGraphRate()
+        {
+            if (!live2DMotionController) return;
+            foreach (var fadeState in live2DMotionController.GetFadeStates())
+            {
+                if (!(fadeState is CubismMotionLayer layer) || !layer.PlayableOutput.IsValid()) continue;
+                layer.PlayableOutput.GetGraph().GetRootPlayable(0).SetSpeed(PlaybackRate);
+                return; // 各层同属一张图
+            }
+        }
+
+        // 只在倍率不为 1 时有事可做
+        private void AdvanceCubismFadeClock()
+        {
+            if (PlaybackRate == 1f || !live2DMotionController) return;
+            float extra = Time.deltaTime * (PlaybackRate - 1f);
+            foreach (var fadeState in live2DMotionController.GetFadeStates())
+            {
+                var motions = fadeState?.GetPlayingMotions();
+                if (motions == null) continue;
+                for (int i = 0; i < motions.Count; i++)
+                {
+                    var motion = motions[i];
+                    motion.StartTime -= extra;
+                    motion.FadeInStartTime -= extra;
+                    // 时长为 0 的动作用 -1 表示「没有结束时刻」
+                    if (motion.EndTime >= 0f) motion.EndTime = Mathf.Max(0f, motion.EndTime - extra);
+                    motions[i] = motion;
+                }
+            }
+        }
+
+        #endregion
 
         // 停止某一层的原生播放。CubismMotionController.StopAnimation 的第一个参数在 SDK 内部被忽略，
         // 实际行为就是「停掉该层的剪辑」，故此处固定传 0。
@@ -751,7 +808,9 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>推进自动倒放的轨道，再把所有处于采样通道的轨道按当前进度重新写一遍。</summary>
         public void OnLateUpdate()
         {
-            if (!enabled || _trackPlayState.Count == 0) return;
+            if (!enabled) return;
+            AdvanceCubismFadeClock();
+            if (_trackPlayState.Count == 0) return;
 
             foreach (var kv in _trackPlayState)
             {
@@ -764,10 +823,10 @@ namespace Ale.AnimSimulatorSystem
 
         // Cubism 没有倒放，反向播放的进度由本类自己从 1 推到 0。
         // 用受 timeScale 影响的 deltaTime，与基类「单次播放完成」的计时一致。
-        private static void AdvanceReverse(FTrackPlayState state)
+        private void AdvanceReverse(FTrackPlayState state)
         {
             if (state.reverseSpeed <= 0f || state.clip.length <= 0f) return;
-            float progress = state.progress - Time.deltaTime * state.reverseSpeed / state.clip.length;
+            float progress = state.progress - Time.deltaTime * PlaybackRate * state.reverseSpeed / state.clip.length;
             state.progress = state.isLoop ? Mathf.Repeat(progress, 1f) : Mathf.Max(0f, progress);
         }
 
