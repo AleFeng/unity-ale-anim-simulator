@@ -138,6 +138,44 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         // 完成的先后与请求的先后无关，留下的始终是最后要求的那个
         [UnityTest]
+        public IEnumerator ActionList_FollowsCameraAndPlayer()
+        {
+            var template = NewRect("ActionList", _templates.transform);
+            var list = template.gameObject.AddComponent<UIAnimActionList>();
+            Set(list, "rectTrans", template);
+            _config.uiAnimActionListPrefab = list;
+            CreateManager();
+            // Overlay 画布下 UI 的世界坐标就是屏幕像素
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", _canvas.transform));
+            _manager.StartAnimSimulator(); // 没开始时列表界面是隐藏的
+            yield return null; // 画布改渲染模式后，下一帧尺寸才对
+            var player = CreatePlayer(Action("a"));
+            yield return Frames(2);
+            var ui = (RectTransform)_manager.GetComponentInChildren<UIAnimActionList>().transform;
+
+            AssertOnPlayer("刚绑定");
+
+            _camera.transform.position += new Vector3(1.5f, 0.5f, 0f);
+            yield return Frames(2);
+            AssertOnPlayer("相机平移");
+
+            _camera.orthographicSize *= 0.5f;
+            yield return Frames(2);
+            AssertOnPlayer("相机缩放");
+
+            player.transform.position += new Vector3(1f, 1f, 0f);
+            yield return Frames(2);
+            AssertOnPlayer("播放器移动");
+
+            Object.Destroy(player.gameObject);
+            yield return Frames(2);
+
+            void AssertOnPlayer(string what) => Assert.LessOrEqual(
+                Vector2.Distance(_camera.WorldToScreenPoint(player.transform.position), ui.position), 1f, what);
+        }
+
+        [UnityTest]
         public IEnumerator Load_Twice_OnlyLastRemains([Values(false, true)] bool isLastDoneFirst)
         {
             CreateManager();

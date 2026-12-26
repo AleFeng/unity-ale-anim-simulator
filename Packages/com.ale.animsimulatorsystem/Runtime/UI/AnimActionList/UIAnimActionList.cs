@@ -78,6 +78,18 @@ namespace Ale.AnimSimulatorSystem
             if (animator) animator.keepAnimatorStateOnDisable = true;
         }
 
+        // 相机或部位一动，提示圈与列表就要跟着走。放在 LateUpdate：部位多半由动画在此之前移好。
+        private void LateUpdate()
+        {
+            if (!_animActionPlayerCurrent) return;
+
+            // 没指定相机的管理器取 Camera.main，它可能中途换了，要与点击射线保持同一台
+            var manager = AnimSimulatorManager.Instance;
+            if (manager) WorldCamera = manager.PlayerCamera;
+
+            SetToCanvasSpacePosition(_animActionPlayerCurrent.transform.position);
+        }
+
         /// <summary>
         /// 设置 AnimActionPlayer
         /// </summary>
