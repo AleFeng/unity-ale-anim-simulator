@@ -387,6 +387,8 @@ Cubism **没有「按名查找动作」的 API**——motion3.json 导入后会�
 1. **动作不要动画「模型整体不透明度」**。若 motion3.json 给模型不透明度打了关键帧（导入后表现为剪辑里一条 `CubismRenderController.Opacity` 曲线），它会与本系统的淡入淡出同帧争写。整体淡入淡出请交给系统，动作里不要碰。
 2. **进度控制与反向播放走单独的采样通道**。Cubism 没有读写播放进度的 API、播放速度也必须 ≥ 0，因此拖拽 / 旋转 / 按压三种交互，以及反向播放、速度为 0 的场合，改由本插件逐帧采样剪辑来驱动；这条通道**不经过 Cubism 自己的动作淡入淡出**（常规的循环 / 正向播放仍走原生通道，淡入淡出正常）。
 
+   > **反向播放会自己推进**（2.11.0 起）：从末尾按速度倒回开头，循环的到头后从末尾重来，与 Spine / Unity 后端一致。播放途中调用 `SetAnimProgress` 写过进度的，视为由调用方接管，不再自动推进。
+   >
    > **「逐帧」是必须的，不是可省的优化。** `AnimationClip.SampleAnimation` 只是一次性写入，而 Cubism 每帧都会重写同一批参数（其它轨道的原生播放、以及 `CubismFadeController` 的动作淡入淡出）。只在进度变化时采样的话，玩家一停手姿势就被打回起始帧。为此 `Live2DAnimator` 实现了 `ICubismUpdatable`，把重采样接进 Cubism 的 LateUpdate 调度，执行序取 `CubismFadeController + 1`——在动作淡入淡出之后落笔才不会被覆盖，在 `CubismRenderController` 之前落笔才会被画进这一帧。
    >
    > 这也是**同一份配置在两个后端表现不同**的一个来源：Spine 侧写的是 `TrackEntry.TrackTime` 这种持久状态，`AnimationState.Apply` 每帧会照着它重摆姿势，天然就停得住。

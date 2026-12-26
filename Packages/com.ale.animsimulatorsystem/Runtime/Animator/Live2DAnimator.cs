@@ -315,15 +315,15 @@ namespace Ale.AnimSimulatorSystem
 
         #region 后端契约实现-播放
 
-        // 某条轨道当前的播放形态
-        private struct FTrackPlayState
+        // 某条轨道当前的播放形态。用 class：逐帧推进时要在遍历字典的同时改 progress。
+        private class FTrackPlayState
         {
             public int           layerIndex;
             public AnimationClip clip;
-            public bool          isScrub;   // true = 采样通道（由外部驱动进度），false = Cubism 原生通道
+            public bool          isScrub;   // true = 采样通道，false = Cubism 原生通道
             public float         progress;  // 采样通道下的当前进度（0~1）
-            // 这里原本还记着播放速度，但两条通道都用不上它：原生通道把速度直接交给 CubismMotionController，
-            // 采样通道的进度完全由玩家操作驱动、与速度无关。只写不读，故删除。
+            public float         reverseSpeed; // 采样通道下自动倒放的速度倍率；0 = 不自动推进，进度由外部写入
+            public bool          isLoop;    // 自动倒放到头后是否从末尾重来
             // 该轨道采样到哪个模型上。逐帧重采样时没有调用方传渲染器，只能由状态自己记着；
             // 一个角色由多个 Cubism 模型拼成时，各状态可以指定各自的渲染器，故不能图省事用默认渲染器。
             public CubismRenderController renderController;
@@ -369,6 +369,8 @@ namespace Ale.AnimSimulatorSystem
                 isScrub    = needScrub,
                 // 反向从末尾起、正向从头起，与 Spine 侧的语义一致
                 progress   = animData.isReverse ? 1f : 0f,
+                reverseSpeed = animData.isReverse ? speed : 0f,
+                isLoop     = animData.isLoop,
                 renderController = renderController,
             };
 
@@ -659,6 +661,7 @@ namespace Ale.AnimSimulatorSystem
         /// <remarks>
         /// 该轨道若还在原生通道上，会就地切换到采样通道——写进度这个动作本身就意味着
         /// 调用方要接管播放（拖拽 / 旋转 / 按压），继续让 Cubism 驱动只会两者互相覆盖。
+        /// 正在自动倒放的轨道同理：写过一次进度后就不再自己推进。
         /// </remarks>
         protected override bool SetAnimProgressOnRenderer(Component rendererParam, int trackIndex, float progress)
         {
@@ -674,9 +677,9 @@ namespace Ale.AnimSimulatorSystem
             }
 
             state.progress = Mathf.Clamp01(progress);
+            state.reverseSpeed = 0f;
             // 逐帧重采样要用它，这里一并刷新——调用方传进来的渲染器才是权威值
             state.renderController = renderController;
-            _trackPlayState[trackIndex] = state;
             SampleClip(renderController, state);
             return true;
         }
@@ -734,7 +737,7 @@ namespace Ale.AnimSimulatorSystem
             ZeroLayerWeights(onlyUntouched: true);
         }
 
-        /// <summary>把所有处于采样通道的轨道按当前进度重新写一遍。</summary>
+        /// <summary>推进自动倒放的轨道，再把所有处于采样通道的轨道按当前进度重新写一遍。</summary>
         public void OnLateUpdate()
         {
             if (!enabled || _trackPlayState.Count == 0) return;
@@ -743,8 +746,18 @@ namespace Ale.AnimSimulatorSystem
             {
                 var state = kv.Value;
                 if (!state.isScrub) continue;
+                AdvanceReverse(state);
                 SampleClip(state.renderController, state);
             }
+        }
+
+        // Cubism 没有倒放，反向播放的进度由本类自己从 1 推到 0。
+        // 用受 timeScale 影响的 deltaTime，与基类「单次播放完成」的计时一致。
+        private static void AdvanceReverse(FTrackPlayState state)
+        {
+            if (state.reverseSpeed <= 0f || state.clip.length <= 0f) return;
+            float progress = state.progress - Time.deltaTime * state.reverseSpeed / state.clip.length;
+            state.progress = state.isLoop ? Mathf.Repeat(progress, 1f) : Mathf.Max(0f, progress);
         }
 
         // CubismUpdateController 只登记「与 CubismModel 同物体」的 ICubismUpdatable。
