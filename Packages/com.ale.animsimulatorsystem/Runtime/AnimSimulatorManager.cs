@@ -1047,6 +1047,23 @@ namespace Ale.AnimSimulatorSystem
                 AnimSimLog.Warn(this, $"未找到名称为 '{animActionPlayerName}' 的 动画动作播放器，请检查 注册情况。");
         }
         
+        // 已就「查无此播放器」告警过的名称。进度条每帧都会来问，同名只报一次
+        private readonly HashSet<string> _unknownPlayerNameWarned = new HashSet<string>();
+
+        /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。</summary>
+        internal bool CanAutoPlay(string animActionPlayerName)
+        {
+            animActionPlayerName ??= string.Empty; // 用代码建的配置可能没填
+            if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out var animActionPlayer))
+                return animActionPlayer && !animActionPlayer.IsBusy;
+
+            // 一个播放器都没有，是角色还没加载或正隐藏着，不算名字写错
+            if (_animActionPlayerRegisterDic.Count > 0 && _unknownPlayerNameWarned.Add(animActionPlayerName))
+                AnimSimLog.Warn(this, $"进度条要自动触发的 动画动作播放器 '{animActionPlayerName}' 不在当前角色上，等它出现后再触发。" +
+                                      "若角色上本该有它，请核对名称。（同名只报一次）");
+            return false;
+        }
+
         /// <summary>
         /// 将 动画动作播放器 移动到光标位置
         /// </summary>
@@ -1317,10 +1334,14 @@ namespace Ale.AnimSimulatorSystem
 
             // 修改 进度值
             progressBarInstance.ModifyProgressValue(valueModify);
+        }
 
-            // 进度条读数是动作解锁条件的唯一输入，改完广播一次让使用方重新求值。
-            // 等级变化也走这条路——升级结算是由进度值变化触发的。
-            NotifyConditionInputsChanged();
+        // 驱动 动作进度条 的自动触发
+        private void Update()
+        {
+            foreach (var progressBar in _progressBarInstanceDic.Values)
+                if (progressBar is UIActionProgressBar actionProgressBar && actionProgressBar)
+                    actionProgressBar.TickAutoPlay(this);
         }
         
         /// <summary>

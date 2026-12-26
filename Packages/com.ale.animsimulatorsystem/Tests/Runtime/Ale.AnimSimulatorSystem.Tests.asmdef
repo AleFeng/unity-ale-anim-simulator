@@ -4,6 +4,8 @@
     "references": [
         "Ale.AnimSimulatorSystem",
         "Ale.Toolkit.Runtime",
+        "Ale.Toolkit.Runtime.UI",
+        "UnityEngine.UI",
         "Ale.Condition.Core",
         "Ale.Condition.Runtime",
         "UnityEngine.TestRunner"

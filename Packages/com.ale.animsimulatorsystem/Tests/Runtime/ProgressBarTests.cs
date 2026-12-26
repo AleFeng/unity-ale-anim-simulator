@@ -1,0 +1,593 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using Ale.Condition;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace Ale.AnimSimulatorSystem.Tests
+{
+    /// <summary>条件与进度条：动作列表的选中项、消耗后的刷新、自动触发、等级条下限、不显示的分组。</summary>
+    public class ProgressBarTests
+    {
+        private AnimSimulatorConfig _config;
+        private GameObject _templates;
+        private AnimSimulatorManager _manager;
+        private FakeAnimator _animator;
+        private readonly List<string> _logs = new List<string>();
+        private readonly List<string> _started = new List<string>();
+
+        [SetUp]
+        public void SetUp()
+        {
+            _config = ScriptableObject.CreateInstance<AnimSimulatorConfig>();
+            // 模板挂在不激活的节点下，充当预制体
+            _templates = new GameObject("Templates");
+            _templates.SetActive(false);
+            _logs.Clear();
+            _started.Clear();
+            Application.logMessageReceived += RecordLog;
+            AnimActionPlayer.OnAnimActionStarted += RecordStart;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Application.logMessageReceived -= RecordLog;
+            AnimActionPlayer.OnAnimActionStarted -= RecordStart;
+            if (_animator) Object.DestroyImmediate(_animator.gameObject);
+            if (_manager) Object.DestroyImmediate(_manager.gameObject);
+            Object.DestroyImmediate(_templates);
+            Object.DestroyImmediate(_config);
+        }
+
+        private void RecordLog(string message, string stackTrace, LogType type)
+        {
+            if (type != LogType.Log) _logs.Add(message);
+        }
+
+        private void RecordStart(AnimActionPlayer player, AnimAction action) => _started.Add(action.animName);
+
+        #region 搭建
+
+        private static void Set(object target, string field, object value)
+        {
+            for (var type = target.GetType(); type != null; type = type.BaseType)
+            {
+                var info = type.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                if (info == null) continue;
+                info.SetValue(target, value);
+                return;
+            }
+            Assert.Fail($"没有字段 {field}");
+        }
+
+        private RectTransform NewRect(string name, Transform parent, float width = 100f, float height = 100f)
+        {
+            var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
+            rect.SetParent(parent, false);
+            rect.sizeDelta = new Vector2(width, height);
+            return rect;
+        }
+
+        // 建管理器。进度条界面只有一个名为 main 的分组
+        private void CreateManager(bool withActionList = false)
+        {
+            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
+            Set(view, "uiGroups", new[]
+                { new UIProgressBarView.FUiGroup { uiGroupName = "main", uiGroupRoot = NewRect("Main", view.transform) } });
+            _config.uiProgressBarViewPrefab = view;
+            _config.uiLevelProgressBarDefault = NewRect("LevelBar", _templates.transform).gameObject.AddComponent<UILevelProgressBar>();
+            _config.levelExpCurveConfigsDefault = new[] { new ExpCurveConfig { expBase = 100, expGrowthRate = 0f } };
+            var actionBar = NewRect("ActionBar", _templates.transform).gameObject.AddComponent<UIActionProgressBar>();
+            Set(actionBar, "button", actionBar.gameObject.AddComponent<Button>());
+            _config.uiActionProgressBarDefault = actionBar;
+            if (withActionList) _config.uiAnimActionListPrefab = CreateActionListTemplate();
+
+            var go = new GameObject("FakeManager");
+            go.SetActive(false);
+            _manager = go.AddComponent<AnimSimulatorManager>();
+            Set(_manager, "animSimulatorConfig", _config);
+            Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", go.transform));
+            Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", go.transform));
+            go.SetActive(true);
+            _logs.Clear();
+        }
+
+        // 视口高 150、行高 50，焦点线在正中
+        private UIAnimActionList CreateActionListTemplate()
+        {
+            var cell = NewRect("Cell", _templates.transform, 100f, 50f).gameObject.AddComponent<UIAnimActionListBox>();
+            var root = NewRect("ActionList", _templates.transform);
+            var scroll = NewRect("Scroll", root, 100f, 150f);
+            var viewport = NewRect("Viewport", scroll, 100f, 150f);
+            var content = NewRect("Content", viewport);
+            content.anchorMin = content.anchorMax = content.pivot = new Vector2(0.5f, 1f);
+            var scrollRect = scroll.gameObject.AddComponent<ScrollRect>();
+            scrollRect.viewport = viewport;
+            scrollRect.content = content;
+            scrollRect.horizontal = false;
+            var list = scroll.gameObject.AddComponent<UIAnimActionScrollList>();
+            list.cellPrefab = cell;
+            list.scrollRect = scrollRect;
+            list.content = content;
+            list.spawnPerSecond = 0f; // 与演示预制体一致：当场生成格子
+            var actionList = root.gameObject.AddComponent<UIAnimActionList>();
+            Set(actionList, "animActionList", list);
+            return actionList;
+        }
+
+        private static ActionProgressBarConfig ActionBar(string name, params ActionPlayConfig[] plays)
+            => new ActionProgressBarConfig { progressName = name, uiGroupName = "main", actionPlayConfigs = plays };
+
+        private static ActionPlayConfig Play(EAnimActionPlayType type, float required = 60f, float consumed = 50f)
+            => new ActionPlayConfig
+            {
+                actionPlayerName = "fake", animActionPlayType = type, animActionSelectType = EAnimActionSelectType.Order,
+                progressValueRequired = required, progressValueConsumed = consumed,
+            };
+
+        private static AnimAction Action(string animName, EAnimActionOperationType type = EAnimActionOperationType.Click)
+            => new AnimAction { actionName = animName, animName = animName, actionOperationType = type };
+
+        // 条件：进度条的进度值大于等于 value
+        private static ConditionExpression Need(string progressName, float value)
+        {
+            var progress = new ConditionParam("progress", ConditionParamType.String);
+            progress.SetString(progressName);
+            var required = new ConditionParam("value", ConditionParamType.Float);
+            required.SetFloat(value);
+            var item = new ConditionItem("AnimSim.ActionProgress") { parameters = { progress, required } };
+            return new ConditionExpression { groups = { new ConditionGroup { items = { item } } } };
+        }
+
+        private static AnimAction LockedAction(string animName, string progressName, float value)
+        {
+            var action = Action(animName);
+            Set(action, "conditions", Need(progressName, value));
+            return action;
+        }
+
+        private AnimActionPlayer CreatePlayer(params AnimAction[] actions)
+        {
+            _animator = FakeAnimator.Create();
+            return FakeActionPlayer.Create(_animator, actions);
+        }
+
+        private void PlayBusy(AnimActionPlayer player, AnimAction action)
+        {
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+        }
+
+        private float Value(string progressName)
+        {
+            Assert.IsTrue(_manager.TryGetProgressValue(progressName, out var value));
+            return value;
+        }
+
+        private static IEnumerator WaitUntil(Func<bool> condition)
+        {
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (!condition() && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsTrue(condition(), "等待超时");
+        }
+
+        private static IEnumerator Frames(int count)
+        {
+            for (int i = 0; i < count; i++) yield return null;
+        }
+
+        #endregion
+
+        #region 动作列表的选中项
+
+        [UnityTest]
+        public IEnumerator Locked_OnlyAction_ClickDoesNothing_UntilUnlocked()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp") };
+            CreateManager(true);
+            _manager.ModifyProgressBars("exp", 10f);
+            var player = CreatePlayer(LockedAction("a", "exp", 10f));
+            yield return Frames(2);
+
+            _manager.ModifyProgressBars("exp", -5f);
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero), "锁上的当帧");
+            yield return Frames(2);
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero), "锁上之后");
+
+            _manager.ModifyProgressBars("exp", 5f);
+            yield return Frames(2);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero), "重新解锁");
+            CollectionAssert.AreEqual(new[] { "a" }, _started);
+        }
+
+        // focus：锁之前选中第几条。a 锁上后列表剩 b、c、d，滚动位置不动，仍是第 focus 条正对着（最后一条往前夹）
+        [UnityTest]
+        public IEnumerator Locked_OthersLeft_ClickPlaysFocusedOne([Values(0, 1, 2, 3)] int focus, [Values(false, true)] bool isSameFrame)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp") };
+            CreateManager(true);
+            _manager.ModifyProgressBars("exp", 10f);
+            var player = CreatePlayer(LockedAction("a", "exp", 10f), Action("b"), Action("c"), Action("d"));
+            yield return Frames(2);
+            _manager.GetComponentInChildren<UIAnimActionScrollList>().FocusIndex(focus);
+            yield return Frames(2);
+
+            _manager.ModifyProgressBars("exp", -5f);
+            if (!isSameFrame) yield return Frames(2);
+
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            CollectionAssert.AreEqual(new[] { new[] { "b", "c", "d", "d" }[focus] }, _started);
+        }
+
+        [UnityTest]
+        public IEnumerator Locked_WhileUiHidden_ShownAgain_ClickDoesNothing()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp") };
+            CreateManager(true);
+            _manager.ModifyProgressBars("exp", 10f);
+            var player = CreatePlayer(LockedAction("a", "exp", 10f));
+            yield return Frames(2);
+
+            var ui = _manager.transform.Find("ListRoot").gameObject;
+            ui.SetActive(false);
+            _manager.ModifyProgressBars("exp", -5f);
+            ui.SetActive(true);
+
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
+        }
+
+        [UnityTest]
+        public IEnumerator ButtonConsumes_DependentActionGoneSameFrame()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Manual, 100f, 100f)) };
+            CreateManager(true);
+            _manager.ModifyProgressBars("exp", 121f);
+            CreatePlayer(Action("free"), LockedAction("locked", "exp", 100f));
+            yield return Frames(2);
+            var contents = (List<UIAnimActionListBoxContent>)typeof(UIAnimActionList)
+                .GetField("_animActionContentList", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(_manager.GetComponentInChildren<UIAnimActionList>());
+            Assert.AreEqual(2, contents.Count);
+
+            _manager.GetProgressBar<UIActionProgressBar>("exp").GetComponent<Button>().onClick.Invoke();
+
+            Assert.AreEqual(21f, Value("exp"));
+            Assert.AreEqual(1, contents.Count);
+            Assert.AreEqual("free", contents[0].AnimAction.animName);
+        }
+
+        #endregion
+
+        #region 自动触发
+
+        [UnityTest]
+        public IEnumerator Auto_WhileBusy_WaitsThenOnce()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            _animator.Duration = 1f;
+            PlayBusy(player, Action("busy"));
+
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return Frames(3);
+            Assert.AreEqual("busy", player.AnimActionCurrent?.animName, "不打断正在做的动作");
+            Assert.AreEqual(100f, Value("exp"));
+
+            yield return WaitUntil(() => _started.Count > 1);
+            Assert.AreEqual("auto", player.AnimActionCurrent?.animName);
+            Assert.AreEqual(50f, Value("exp"));
+            yield return new WaitForSeconds(1.2f);
+            CollectionAssert.AreEqual(new[] { "busy", "auto" }, _started);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
+        // 消耗后仍够门槛的，做完一次接着下一次，每次各消耗一份；不消耗的只播一次，免得没完没了
+        [UnityTest]
+        public IEnumerator Auto_StillEnough_PlaysOneByOne([Values(50f, 0f)] float consumed, [Values(false, true)] bool isLoop)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto, 60f, consumed)) };
+            CreateManager();
+            var action = Action("auto");
+            action.isLoop = isLoop;
+            CreatePlayer(action);
+
+            _manager.ModifyProgressBars("exp", 120f);
+            yield return new WaitForSeconds(0.6f);
+
+            Assert.AreEqual(consumed > 0f ? 2 : 1, _started.Count);
+            Assert.AreEqual(consumed > 0f ? 20f : 120f, Value("exp"));
+        }
+
+        [UnityTest]
+        public IEnumerator Auto_LoopIsNotBusy()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            var loop = Action("loop");
+            loop.isLoop = true;
+            // 刚开播、还没过最小间隔时够门槛，也不能漏
+            FakeActionPlayer.Set(player, "playAnimActionIntervalTime", 0.3f);
+            PlayBusy(player, loop);
+
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "loop", "auto" }, _started);
+        }
+
+        // 自动播出来的拖拽、旋转、按压没有人松手，永远做不完，不能把后面的自动触发一直堵住
+        [UnityTest]
+        public IEnumerator Auto_DrivenActionNobodyHolds_IsNotBusy(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Action("driven", type), Action("auto"));
+
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 0);
+            yield return Frames(3);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "driven", "auto" }, _started);
+        }
+
+        // 自动播出来的按压会自己按到底，按到底之前算忙，免得扣了进度却不「生效」
+        [UnityTest]
+        public IEnumerator Auto_Press_ReachesEndBeforeNext()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var press = Action("press", EAnimActionOperationType.Press);
+            press.pressModeAnimPressSpeed = 3f;
+            CreatePlayer(press);
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onTakeEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onTakeEffect;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 120f);
+                yield return WaitUntil(() => _started.Count > 1);
+                Assert.AreEqual(1, effects, "第二次起播时第一次已经生效");
+                yield return WaitUntil(() => effects > 1);
+                Assert.AreEqual(20f, Value("exp"));
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect; }
+        }
+
+        // 触发的动作又给这条进度条加回同样多：只播一次，免得没完没了
+        [UnityTest]
+        public IEnumerator Auto_ActionRefillsBar_PlaysOnce()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var action = Action("auto");
+            action.progressBarConfigs = new[]
+                { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 50f } };
+            CreatePlayer(action);
+
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(60f, Value("exp"));
+        }
+
+        // 等待期间点了不消耗进度的手动按钮，等着的自动触发不能丢
+        [UnityTest]
+        public IEnumerator Auto_Waiting_ManualWithoutCost_StillPlays()
+        {
+            var manual = Play(EAnimActionPlayType.Manual, 60f, 0f);
+            manual.actionPlayerName = "other";
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto), manual) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            var other = FakeActionPlayer.Create(_animator, Action("manual"));
+            other.gameObject.SetActive(false);
+            FakeActionPlayer.Set(other, "actionPlayerName", "other");
+            FakeActionPlayer.Set(other, "animTrackSubDefault", 1);
+            // 建 other 时同名顶掉了 player，重新登记一次
+            player.gameObject.SetActive(false);
+            player.gameObject.SetActive(true);
+            other.gameObject.SetActive(true);
+            _animator.Duration = 0.5f;
+            PlayBusy(player, Action("busy"));
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return Frames(2);
+
+            _manager.GetProgressBar<UIActionProgressBar>("exp").GetComponent<Button>().onClick.Invoke();
+            yield return WaitUntil(() => _started.Count > 2);
+            CollectionAssert.AreEqual(new[] { "busy", "manual", "auto" }, _started);
+        }
+
+        [UnityTest]
+        public IEnumerator Auto_MissingAnim_DoesNotFloodConsole()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("typo"));
+            _animator.MissingAnims.Add("typo");
+            PlayBusy(player, Action("busy"));
+            _logs.Clear();
+
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return new WaitForSeconds(1.5f);
+            Assert.AreEqual(1, _logs.Count, "进度不变就不再重试");
+
+            // 进度逐帧在涨（例如正在拖拽）时也不能每帧报一条
+            for (float end = Time.time + 0.4f; Time.time < end;)
+            {
+                _manager.ModifyProgressBars("exp", 0.1f);
+                yield return null;
+            }
+            Assert.LessOrEqual(_logs.Count, 2);
+
+            // 名字改对后，进度再变一次就能播
+            _animator.MissingAnims.Clear();
+            _manager.ModifyProgressBars("exp", 0.1f);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "busy", "typo" }, _started);
+        }
+
+        [UnityTest]
+        public IEnumerator Auto_BarUnavailable_WaitsUntilAvailable()
+        {
+            var bar = ActionBar("exp", Play(EAnimActionPlayType.Auto));
+            bar.conditions = Need("gate", 10f);
+            _config.actionProgressBarConfigs = new[] { ActionBar("gate"), bar };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            _manager.ModifyProgressBars("gate", 10f);
+            PlayBusy(player, Action("busy"));
+            _manager.ModifyProgressBars("exp", 100f);
+            _manager.ModifyProgressBars("gate", -5f);
+
+            yield return new WaitForSeconds(0.4f);
+            CollectionAssert.AreEqual(new[] { "busy" }, _started, "隐藏期间不触发");
+
+            _manager.ModifyProgressBars("gate", 5f);
+            yield return WaitUntil(() => _started.Count > 1);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
+        // 角色隐藏期间不报“找不到播放器”，重新出现后补触发
+        [UnityTest]
+        public IEnumerator Auto_ActorHidden_WaitsUntilShown()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            PlayBusy(player, Action("busy"));
+            _manager.ModifyProgressBars("exp", 100f);
+            _logs.Clear();
+
+            _animator.gameObject.SetActive(false);
+            yield return Frames(5);
+            Assert.AreEqual(100f, Value("exp"));
+            CollectionAssert.IsEmpty(_logs);
+
+            _animator.gameObject.SetActive(true);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "busy", "auto" }, _started);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
+        [UnityTest]
+        public IEnumerator Auto_WrongPlayerName_WarnsOnce()
+        {
+            var play = Play(EAnimActionPlayType.Auto);
+            play.actionPlayerName = "typo";
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", play) };
+            CreateManager();
+            CreatePlayer(Action("auto"));
+            _logs.Clear();
+
+            _manager.ModifyProgressBars("exp", 100f);
+            for (float end = Time.time + 1.5f; Time.time < end;)
+            {
+                _manager.ModifyProgressBars("exp", 0.1f);
+                yield return null;
+            }
+
+            Assert.AreEqual(1, _logs.Count);
+            Assert.Greater(Value("exp"), 100f);
+        }
+
+        // 拉到头那一下把进度加到了门槛：原动作的「生效」照常触发，松手做完后才轮到自动动作
+        [UnityTest]
+        public IEnumerator Auto_ReachedAtFullProgress_TakeEffectKept(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(0f, 0.05f)] float dampingTime)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            var driven = Action("driven", type);
+            driven.dampingTime = dampingTime;
+            driven.pressModeAnimPressSpeed = 3f;
+            driven.pressModeAnimReleaseSpeed = 3f;
+            driven.pressModeAnimActionStopDelay = 0f;
+            driven.progressBarConfigs = new[]
+                { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 60f } };
+            var effects = new List<string>();
+            Action<AnimActionPlayer, AnimAction> onTakeEffect = (_, action) => effects.Add(action.animName);
+            AnimActionPlayer.OnAnimActionTakeEffect += onTakeEffect;
+            try
+            {
+                PlayBusy(player, driven);
+                if (type == EAnimActionOperationType.Drag) player.OnDragMoveWS(Vector3.up, Vector3.zero);
+                yield return WaitUntil(() => Value("exp") > 59.99f); // 逐帧累加，不一定正好 60
+                yield return Frames(3);
+                CollectionAssert.AreEqual(new[] { "driven" }, effects);
+                Assert.AreEqual("driven", player.AnimActionCurrent?.animName, "按着不放时不抢");
+
+                player.OnLeftClickUp(Vector3.zero);
+                yield return WaitUntil(() => _started.Count > 1);
+                CollectionAssert.AreEqual(new[] { "driven", "auto" }, _started);
+                CollectionAssert.AreEqual(new[] { "driven", "auto" }, effects);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect; }
+        }
+
+        #endregion
+
+        [Test]
+        public void LevelBar_StopsAtZero_NeverLevelsDown()
+        {
+            _config.levelProgressBarConfigs = new[] { new LevelProgressBarConfig { progressName = "lv", uiGroupName = "main" } };
+            CreateManager();
+            _manager.ModifyProgressBars("lv", 150f);
+            Assert.IsTrue(_manager.TryGetLevel("lv", out int level));
+            Assert.AreEqual(1, level);
+
+            _manager.ModifyProgressBars("lv", -500f);
+            Assert.AreEqual(0f, Value("lv"));
+            _manager.ModifyProgressBars("lv", 30f);
+            Assert.AreEqual(30f, Value("lv"));
+            _manager.TryGetLevel("lv", out level);
+            Assert.AreEqual(1, level);
+        }
+
+        [UnityTest]
+        public IEnumerator EmptyGroupName_HiddenButWorks([Values("", null)] string groupName)
+        {
+            var bar = ActionBar("exp", Play(EAnimActionPlayType.Auto));
+            bar.uiGroupName = groupName;
+            _config.actionProgressBarConfigs = new[] { bar };
+            _config.levelProgressBarConfigs = new[] { new LevelProgressBarConfig { progressName = "lv", uiGroupName = groupName } };
+            CreateManager(true);
+            var player = CreatePlayer(Action("auto"), LockedAction("locked", "lv", 10f));
+            yield return null;
+            _logs.Clear();
+
+            Assert.IsFalse(_manager.GetProgressBar<UIActionProgressBar>("exp").gameObject.activeInHierarchy);
+            Assert.IsFalse(_manager.GetProgressBar<UILevelProgressBar>("lv").gameObject.activeInHierarchy);
+            _manager.ModifyProgressBars("lv", 10f);
+            Assert.AreEqual(2, player.GetAnimActionsMeetConditions().Count);
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return WaitUntil(() => _started.Count > 0);
+            Assert.AreEqual(50f, Value("exp"));
+            CollectionAssert.IsEmpty(_logs);
+        }
+
+        [Test]
+        public void GroupName_WarnsOnlyWhenWrong([Values("main", "", "typo")] string groupName)
+        {
+            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
+            var main = NewRect("Main", view.transform);
+            Set(view, "uiGroups", new[] { new UIProgressBarView.FUiGroup { uiGroupName = "main", uiGroupRoot = main } });
+
+            var root = view.GetUiGroupRoot(groupName);
+
+            Assert.AreEqual(groupName == "typo" ? 1 : 0, _logs.Count);
+            Assert.AreEqual(groupName != "", root.gameObject.activeSelf);
+            if (groupName == "") Assert.AreSame(root, view.GetUiGroupRoot(""), "共用一个节点");
+        }
+    }
+}

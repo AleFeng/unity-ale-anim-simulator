@@ -17,6 +17,8 @@ namespace Ale.AnimSimulatorSystem
         private bool _isInited;
         // UI分组 字典
         private Dictionary<string, FUiGroup> _uiGroupDictionary;
+        // 不显示的进度条 根节点，始终不激活
+        private Transform _hiddenRoot;
         
         /// <summary>
         /// 初始化
@@ -42,10 +44,21 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 获取 UI分组 根节点
         /// </summary>
-        /// <param name="uiGroupName"></param>
+        /// <param name="uiGroupName">分组名称。留空返回一个不激活的节点，挂上去的进度条不显示、功能照常</param>
         /// <returns></returns>
         public Transform GetUiGroupRoot(string uiGroupName)
         {
+            if (string.IsNullOrEmpty(uiGroupName))
+            {
+                if (!_hiddenRoot)
+                {
+                    _hiddenRoot = new GameObject("Hidden").transform;
+                    _hiddenRoot.gameObject.SetActive(false);
+                    _hiddenRoot.SetParent(transform, false);
+                }
+                return _hiddenRoot;
+            }
+
             // 确保已初始化
             Init();
             

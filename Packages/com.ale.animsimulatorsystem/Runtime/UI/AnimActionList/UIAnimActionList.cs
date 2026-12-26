@@ -140,6 +140,9 @@ namespace Ale.AnimSimulatorSystem
             // 否则用 SetItems——换了播放器就该回到起点并重算焦点。
             if (preserveScroll) animActionList.UpdateItems(_animActionContentList);
             else                animActionList.SetItems(_animActionContentList);
+
+            // 内容换了、焦点序号却可能没变，那样不会有焦点事件，必须主动同步一次选中项
+            ApplySelectedAnimAction(animActionList.FocusedIndex);
         }
 
         private void OnEnable()
@@ -148,6 +151,8 @@ namespace Ale.AnimSimulatorSystem
             AnimSimulatorManager.OnUiDisplayConfigChanged += PullUiDisplayConfig;
             // 本实例可能是刚从空闲池里复用出来的，期间配置或许已经变过；进场先自己拉一次。
             PullUiDisplayConfig();
+            // 隐藏期间收不到条件变化的通知，重新显示时补判一次。
+            OnConditionInputsChanged();
         }
 
         private void OnDisable()
@@ -633,10 +638,6 @@ namespace Ale.AnimSimulatorSystem
             animActionList.OnFocusChanged += OnFocusedItemChanged;
             // 记录状态
             _isFocusListenerSubscribed = true;
-
-            // 初始化 选中的 动画动作。数据是在订阅之前推给列表的，那一次焦点事件订阅方收不到，
-            // 故此处按当前焦点索引主动同步一次。
-            ApplySelectedAnimAction(animActionList.FocusedIndex);
         }
 
         /// <summary>
@@ -669,17 +670,18 @@ namespace Ale.AnimSimulatorSystem
         /// 把指定索引的动画动作同步为 AnimActionPlayer 的选中项。
         /// <para>按<b>数据索引</b>而非格子实例取动作：格子是限速逐帧生成的，
         /// 数据推入后当帧未必已有对应实例，按索引查数据则始终可靠。</para>
+        /// <para>没有可选的动作时清空选中。</para>
         /// </summary>
         /// <param name="index">数据索引</param>
         private void ApplySelectedAnimAction(int index)
         {
             // 无关联的播放器时跳过
             if (!_animActionPlayerCurrent) return;
-            // 索引越界（含列表为空时的 -1）时跳过
-            if (index < 0 || index >= _animActionContentList.Count) return;
 
-            // 设置 AnimActionPlayer 的当前动画动作
-            _animActionPlayerCurrent.SetSelectedAnimAction(_animActionContentList[index].AnimAction);
+            // 增减条目后，列表要到本帧末才重算焦点，此刻的索引可能越界，先夹进范围
+            int count = _animActionContentList.Count;
+            _animActionPlayerCurrent.SetSelectedAnimAction(
+                count > 0 ? _animActionContentList[Mathf.Clamp(index, 0, count - 1)].AnimAction : null);
         }
         #endregion
     }

@@ -13,6 +13,9 @@ namespace Ale.AnimSimulatorSystem
         [Tooltip("滑动条 经验进度")]
         [SerializeField] private Slider sliderProgress;
 
+        // 进度值逐帧用小数累加，凑满时可能差一点点
+        protected const float ProgressEpsilon = 0.001f;
+
         // 进度条 配置
         private ProgressBarConfig _progressBarConfig;
 
@@ -102,6 +105,10 @@ namespace Ale.AnimSimulatorSystem
 
             // 调用 进度值修改回调
             OnProgressValueModified(_progressValueCurrent, _progressValueMax);
+
+            // 进度条读数是动作解锁条件的输入，改完广播一次让使用方重新求值。
+            // 等级变化也走这条路——升级结算是由进度值变化触发的。
+            AnimSimulatorManager.NotifyConditionInputsChanged();
         }
 
         /// <summary>

@@ -13,9 +13,6 @@ namespace Ale.AnimSimulatorSystem
         [Tooltip("文字 等级数字")]
         [SerializeField] private TextMeshProUGUI txtLevelNumber;
 
-        // 进度值逐帧用小数累加，凑满时可能差一点点
-        private const float ExpEpsilon = 0.001f;
-
         // 当前使用的 等级进度条 配置
         private LevelProgressBarConfig _levelProgressBarConfig;
         
@@ -87,6 +84,9 @@ namespace Ale.AnimSimulatorSystem
             }
         }
         
+        /// <summary>经验以 0 为下限：减到 0 为止，不欠账，也不降级。</summary>
+        protected override float ClampProgressValue(float value) => Mathf.Max(0f, value);
+
         /// <summary>
         /// 进度值 被修改
         /// </summary>
@@ -97,7 +97,7 @@ namespace Ale.AnimSimulatorSystem
             base.OnProgressValueModified(expCurrent, expRequire);
 
             // 未达到升级所需经验，直接返回（进度条已由基类更新）
-            if (expCurrent < expRequire - ExpEpsilon) return;
+            if (expCurrent < expRequire - ProgressEpsilon) return;
 
             // 到这里说明确实要结算升级，而升级曲线由管理器提供。在循环外取一次并判空——
             // 若放进循环里退化为 expRequire = 0，会被下方的「所需经验不可小于等于 0」误报为配置错误。
@@ -112,7 +112,7 @@ namespace Ale.AnimSimulatorSystem
             int levelMax = _levelProgressBarConfig != null ? _levelProgressBarConfig.levelMax : int.MaxValue;
 
             int levelNumberNew = _levelNumber;
-            while (expCurrent >= expRequire - ExpEpsilon)
+            while (expCurrent >= expRequire - ProgressEpsilon)
             {
                 if (expRequire <= 0)
                 {

@@ -502,6 +502,8 @@ namespace Ale.AnimSimulatorSystem
         private Coroutine _delayStopAnimActionCor;
         // 是否正在播放 动画动作
         private bool _isAnimActionPlaying;
+        // 当前动作是否由玩家按下起播
+        private bool _isStartedByPlayer;
         
         /// <summary>
         /// 动作开始事件
@@ -593,17 +595,12 @@ namespace Ale.AnimSimulatorSystem
 
             // 随机模式：播哪一条不由玩家挑，当场随机抽一条。
             // 这类播放器的动作列表从不铺开，_animActionSelected（由列表焦点同步而来）自然也就不该参与。
-            if (animActionPlayerType == EAnimActionPlayerType.Random)
-                return PlayRandomAnimAction(onActionComplete, onActionStart);
-
-            // 播放 当前选中的 动画动作
-            if (_animActionSelected != null)
-            {
-                if (PlayAnimAction(_animActionSelected, onActionComplete, onActionStart))
-                    return true;
-            }
-
-            return false;
+            // 其余播放 当前选中的 动画动作，没有选中时播不成。
+            bool isPlayed = animActionPlayerType == EAnimActionPlayerType.Random
+                ? PlayRandomAnimAction(onActionComplete, onActionStart)
+                : PlayAnimAction(_animActionSelected, onActionComplete, onActionStart);
+            if (isPlayed) _isStartedByPlayer = true;
+            return isPlayed;
         }
     
         /// <summary>
@@ -1322,6 +1319,27 @@ namespace Ale.AnimSimulatorSystem
                Time.time - _animActionStartTime >= playAnimActionIntervalTime;
 
         /// <summary>
+        /// 进度条要自动触发时，是否得再等等：还不能起播，或手上的动作没做完。
+        /// <para>不会自己结束的不算没做完，否则永远等不到：循环的点击动作，以及不是玩家按下的拖拽、旋转、按压（没有人松手）。
+        /// 其中按压会自己按到底，生效之前仍算没做完。</para>
+        /// </summary>
+        internal bool IsBusy
+        {
+            get
+            {
+                // 角色刚出现、还没应用初始状态时起播，会被随后应用的初始状态盖掉
+                if (!CanStartAnimAction() || animator && !animator.IsInitComplete) return true;
+                if (_animActionCurrent == null) return false;
+                switch (_animActionCurrent.actionOperationType)
+                {
+                    case EAnimActionOperationType.Click: return !_animActionCurrent.isLoop;
+                    case EAnimActionOperationType.Press: return _isStartedByPlayer || !_isTakeEffectRaised;
+                    default:                             return _isStartedByPlayer;
+                }
+            }
+        }
+
+        /// <summary>
         /// 播放 动画动作
         /// </summary>
         /// <param name="animAction">播放的 动画动作</param>
@@ -1363,6 +1381,7 @@ namespace Ale.AnimSimulatorSystem
             
             // 标记为正在播放 动画动作
             _isAnimActionPlaying = true;
+            _isStartedByPlayer = false;
             _isTakeEffectRaised = false;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 

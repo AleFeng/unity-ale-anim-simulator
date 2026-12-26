@@ -123,10 +123,42 @@ namespace Ale.AnimSimulatorSystem
         {
             base.OnProgressValueModified(progressValueCurrent, progressValueMax);
             
-            // 尝试播放 消耗值最大且可播放的 动画动作播放配置。自动播放
-            if (GetAnimActionConfigMaxConsumeCanPlay(out var actionPlayConfig, EAnimActionPlayType.Auto))
-                PlayAnimAction(actionPlayConfig);
+            // 只记下来，由 TickAutoPlay 触发：此刻往往正处在某个动作加进度的半途，当场起播会顶掉它
+            _isAutoPlayPending = true;
         }
+
+        #region 自动触发
+        // 起播失败后隔多久才能再试（秒）。进度可能逐帧在涨，动画名写错时不隔开会每帧警告一条
+        private const float AutoPlayRetryInterval = 1f;
+
+        // 进度变过，还没试过自动触发
+        private bool _isAutoPlayPending;
+        // 早于此时刻不再试
+        private float _autoPlayRetryTime;
+
+        /// <summary>
+        /// 自动触发。由管理器每帧调用——本物体可能是隐藏的，自己的 Update 不会执行。
+        /// <para>够门槛而播放器正忙或不在场时一直等着；试过一次没播成的，等进度再变才重试。</para>
+        /// </summary>
+        internal void TickAutoPlay(AnimSimulatorManager manager)
+        {
+            if (!_isAutoPlayPending || !_isAvailable || Time.time < _autoPlayRetryTime) return;
+
+            // 消耗值最大且可播放的 动画动作播放配置
+            bool canPlay = GetAnimActionConfigMaxConsumeCanPlay(out var actionPlayConfig, EAnimActionPlayType.Auto);
+            if (canPlay && !manager.CanAutoPlay(actionPlayConfig.actionPlayerName)) return;
+
+            _isAutoPlayPending = false;
+            if (!canPlay) return;
+
+            // 播成时在开始回调里清零
+            _autoPlayRetryTime = Time.time + AutoPlayRetryInterval;
+            float progressValuePrev = ProgressValueCurrent;
+            PlayAnimAction(actionPlayConfig);
+            // 进度没有减少（消耗配成 0，或动作又加回来了）时不接着触发，否则会没完没了地连播
+            if (ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
+        }
+        #endregion
 
         /// <summary>
         /// 按钮点击事件
@@ -197,7 +229,7 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
             // 检查 进度值 是否达到要求
-            if (ProgressValueCurrent >= actionPlayConfig.progressValueRequired)
+            if (ProgressValueCurrent >= actionPlayConfig.progressValueRequired - ProgressEpsilon)
                 return true;
 
             return false;
@@ -252,6 +284,7 @@ namespace Ale.AnimSimulatorSystem
                             return;
                         }
                         
+                        _autoPlayRetryTime = 0f;
                         // 消耗 进度值
                         ModifyProgressValue(-actionPlayConfig.progressValueConsumed);
                         // 累计 播放次数
