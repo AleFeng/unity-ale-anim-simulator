@@ -647,11 +647,19 @@ namespace Ale.AnimSimulatorSystem
             public Renderer[]       renderers;
             public int              colorPropId;
             public int              colorPropIdFallback;
-            public float            alpha;     // 缓存值：Renderer 模式无法可靠回读，见 GetRendererAlpha
+            public float            alpha;     // 淡入淡出的进度 0..1；CanvasGroup 模式下就是它的 alpha
         }
 
         private readonly Dictionary<Animator, FUnityAlphaTarget> _alphaTargets =
             new Dictionary<Animator, FUnityAlphaTarget>();
+        // 美术设定的原值，首次解析到时记下。按渲染器记而不按 Animator 记：模型嵌套时同一个渲染器
+        // 会被解析两次，第二次读到的已经是淡出后的值
+        private readonly Dictionary<SpriteRenderer, float> _spriteAlphaOriginal = new Dictionary<SpriteRenderer, float>();
+        private readonly Dictionary<Renderer, bool>        _enabledOriginal     = new Dictionary<Renderer, bool>();
+        private readonly List<Material>                    _materialScratch     = new List<Material>();
+        // 每个渲染器最后一次写的是什么，换装后照此重写。模型嵌套时不能按 Animator 的缓存重写，进度会串
+        private readonly Dictionary<Renderer, FUnityAlphaTarget> _writtenAlpha = new Dictionary<Renderer, FUnityAlphaTarget>();
+        private readonly HashSet<Renderer> _perSlotRenderers = new HashSet<Renderer>();
         private MaterialPropertyBlock _alphaBlock;
         private bool _alphaTargetMissingWarned;
 
@@ -694,7 +702,9 @@ namespace Ale.AnimSimulatorSystem
                 {
                     target.mode    = EUnityAlphaMode.SpriteRenderer;
                     target.sprites = sprites;
-                    target.alpha   = sprites[0] ? sprites[0].color.a : 1f;
+                    foreach (var sprite in sprites)
+                        if (sprite && !_spriteAlphaOriginal.ContainsKey(sprite))
+                            _spriteAlphaOriginal.Add(sprite, sprite.color.a);
                 }
             }
 
@@ -706,6 +716,9 @@ namespace Ale.AnimSimulatorSystem
                 {
                     target.mode      = EUnityAlphaMode.Renderer;
                     target.renderers = renderers;
+                    foreach (var renderer in renderers)
+                        if (renderer && !_enabledOriginal.ContainsKey(renderer))
+                            _enabledOriginal.Add(renderer, renderer.enabled);
                 }
             }
 
@@ -731,22 +744,10 @@ namespace Ale.AnimSimulatorSystem
             if (!animator) return 0f;
 
             var target = ResolveAlphaTarget(animator);
-            switch (target.mode)
-            {
-                case EUnityAlphaMode.CanvasGroup:
-                    return target.canvasGroup ? target.canvasGroup.alpha : target.alpha;
-
-                case EUnityAlphaMode.SpriteRenderer:
-                    if (target.sprites != null)
-                        foreach (var sprite in target.sprites)
-                            if (sprite) return sprite.color.a;
-                    return target.alpha;
-
-                default:
-                    // Renderer 模式读缓存：MaterialPropertyBlock 对没设过的属性回读的是默认值，
-                    // 拿它当淡入淡出的起始值会得到垃圾数。
-                    return target.alpha;
-            }
+            // 另两种模式写下去的是「原值 × 进度」，从渲染器反推不回进度，一律读缓存
+            return target.mode == EUnityAlphaMode.CanvasGroup && target.canvasGroup
+                ? target.canvasGroup.alpha
+                : target.alpha;
         }
 
         /// <inheritdoc/>
@@ -772,43 +773,74 @@ namespace Ale.AnimSimulatorSystem
                     {
                         if (!sprite) continue;
                         var color = sprite.color;
-                        color.a = alpha;
+                        color.a = _spriteAlphaOriginal[sprite] * alpha;
                         sprite.color = color;
                     }
                     break;
 
                 case EUnityAlphaMode.Renderer:
                     if (target.renderers == null) break;
-                    if (_alphaBlock == null) _alphaBlock = new MaterialPropertyBlock();
                     bool visible = alpha > AlphaVisibleThreshold;
                     foreach (var renderer in target.renderers)
                     {
                         if (!renderer) continue;
-                        WriteRendererAlpha(renderer, target, alpha);
+                        WriteRendererAlpha(renderer, target);
+                        _writtenAlpha[renderer] = target;
                         // 【必要的兜底】不透明材质根本不采 alpha（URP Lit 的 Surface Type = Opaque 时
                         // 着色器不读这一路），写了也看不出效果；而与本组件同体、或本组件在其子树内的渲染器
                         // 又不会被基类 SetActive(false)（见 AnimatorBase.CanDeactivateRenderer），
                         // 两条路都不通的话角色会「以为自己隐藏了却仍然全见」。
-                        renderer.enabled = visible;
+                        renderer.enabled = visible && _enabledOriginal[renderer];
                     }
                     break;
             }
         }
 
-        // 把 alpha 写进渲染器的属性块。材质色每次现读——皮肤可能中途替换过材质，缓存会过期。
-        private void WriteRendererAlpha(Renderer renderer, FUnityAlphaTarget target, float alpha)
+        // 把「材质色的透明度 × 进度」写进属性块。属性块不改材质资产，材质色每次现读就是原值，换过材质也对。
+        private void WriteRendererAlpha(Renderer renderer, FUnityAlphaTarget target)
         {
-            var material = renderer.sharedMaterial;
-            int propId = target.colorPropId;
+            if (_alphaBlock == null) _alphaBlock = new MaterialPropertyBlock();
+            renderer.GetSharedMaterials(_materialScratch);
+            // 各槽颜色不同的要逐槽写，共用一个块会被第 0 个材质的颜色盖掉。颜色一致的不逐槽：
+            // 槽位块会让别处对整个渲染器设的属性块失效。转成逐槽后不再转回，否则旧槽位块会留着
+            if (!_perSlotRenderers.Contains(renderer) && SlotColorsDiffer(target)) _perSlotRenderers.Add(renderer);
+            bool perSlot = _perSlotRenderers.Contains(renderer);
+            int count = perSlot ? _materialScratch.Count : 1;
+
+            for (int i = 0; i < count; i++)
+            {
+                Color color = SlotColor(i, target, out int propId);
+                color.a *= target.alpha;
+
+                // 先取回现有属性块再改：块里可能还有别人设过的键，整块覆盖会把它们抹掉
+                if (perSlot) renderer.GetPropertyBlock(_alphaBlock, i);
+                // 槽位块会整个顶掉渲染器块，头一次写时把渲染器块里的键带过来
+                if (!perSlot || _alphaBlock.isEmpty) renderer.GetPropertyBlock(_alphaBlock);
+
+                _alphaBlock.SetColor(propId, color);
+                if (perSlot) renderer.SetPropertyBlock(_alphaBlock, i);
+                else renderer.SetPropertyBlock(_alphaBlock);
+            }
+
+            _materialScratch.Clear();
+        }
+
+        // _materialScratch 里第 slot 个材质的颜色与它所在的属性
+        private Color SlotColor(int slot, FUnityAlphaTarget target, out int propId)
+        {
+            var material = slot < _materialScratch.Count ? _materialScratch[slot] : null;
+            propId = target.colorPropId;
             if (material && !material.HasProperty(propId)) propId = target.colorPropIdFallback;
+            return material && material.HasProperty(propId) ? material.GetColor(propId) : Color.white;
+        }
 
-            Color color = material && material.HasProperty(propId) ? material.GetColor(propId) : Color.white;
-            color.a = alpha;
-
-            // 先取回现有属性块再改：块里可能还有别人（或换装的贴图覆盖）设过的键，整块覆盖会把它们抹掉
-            renderer.GetPropertyBlock(_alphaBlock);
-            _alphaBlock.SetColor(propId, color);
-            renderer.SetPropertyBlock(_alphaBlock);
+        private bool SlotColorsDiffer(FUnityAlphaTarget target)
+        {
+            if (_materialScratch.Count < 2) return false;
+            Color first = SlotColor(0, target, out int firstId);
+            for (int i = 1; i < _materialScratch.Count; i++)
+                if (SlotColor(i, target, out int propId) != first || propId != firstId) return true;
+            return false;
         }
 
         #endregion
@@ -1020,6 +1052,10 @@ namespace Ale.AnimSimulatorSystem
             RestoreSkinMaterials();
             ApplySkinMaterials(baseSkinNames);
             ApplySkinMaterials(applySkinNames);
+
+            // 属性块里还是换装前那个材质的颜色，按原来的进度重写一遍
+            foreach (var kv in _writtenAlpha)
+                if (kv.Key) WriteRendererAlpha(kv.Key, kv.Value);
         }
 
         private void CollectSkinObjects(IReadOnlyList<string> skinNames, HashSet<GameObject> into)
@@ -1114,6 +1150,10 @@ namespace Ale.AnimSimulatorSystem
             _trackPlay.Clear();
             _trackKeyScratch.Clear();
             _alphaTargets.Clear();
+            _spriteAlphaOriginal.Clear();
+            _enabledOriginal.Clear();
+            _writtenAlpha.Clear();
+            _perSlotRenderers.Clear();
 
             // 基类要掐掉全部在途补间 / 延时 / 调度，并清空七张登记表
             base.OnDestroy();

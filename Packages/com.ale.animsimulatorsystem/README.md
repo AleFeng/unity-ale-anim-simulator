@@ -474,6 +474,10 @@ Unity **没有「按名查找剪辑」的 API**（`RuntimeAnimatorController.ani
 | `Renderer` | 经 `MaterialPropertyBlock` 写材质色（**Unity Alpha Color Property**，默认 `_BaseColor`，材质没有该属性时自动退到 `_Color`） | 3D 模型 |
 | `None` | 不处理 | — |
 
+**美术设的半透明与隐藏会保留。** `SpriteRenderer` 与 `Renderer` 模式写的是「原透明度 × 淡入淡出进度」：透明度 0.4 的影子淡入后仍是 0.4，淡出到 0；`Renderer` 模式下原本关着 `Renderer.enabled` 的渲染器，淡入后仍然关着。原值取自组件第一次接管该渲染器时（精灵的透明度与渲染器是否启用），之后用代码改这两项会在下一次淡入淡出时被写回；3D 的透明度每次现读材质，换装换了材质就用新材质的颜色与透明度，各槽颜色不同的多材质渲染器按槽位分别计算（用的是逐槽属性块，它优先于整个渲染器的属性块：你自己的受击闪白之类要对这种渲染器用 `SetPropertyBlock(block, 槽位)`）。`CanvasGroup` 模式直接把进度写到 `CanvasGroup.alpha`，子物体各自的透明度由 UGUI 相乘保留，该 `CanvasGroup` 自己原来的值不保留。
+
+> ⚠️ **剪辑里不要给透明度打关键帧**（`SpriteRenderer` 颜色的 alpha、`CanvasGroup.alpha`）：它会与淡入淡出同帧争写、互相覆盖。
+
 > ⚠️ **3D 场合：材质必须是透明混合的。** URP Lit 的 Surface Type 若是 Opaque，着色器根本不采 alpha，写了也看不出效果。为此 `Renderer` 模式在透明度归零时会顺带把 `Renderer.enabled` 关掉兜底——否则角色会「以为自己隐藏了却仍然全见」（渲染器与 `UnityAnimator` 同体时，基类的 `SetActive(false)` 那条兜底也不会触发）。
 
 ### 七、三条使用约束

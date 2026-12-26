@@ -38,9 +38,9 @@ namespace Ale.AnimSimulatorSystem
     /// <list type="bullet">
     /// <item><see cref="material"/> 替换的是 <c>Renderer.sharedMaterials[materialIndex]</c>——
     /// 换的是「用哪个材质资产」，不修改任何资产的内容。</item>
-    /// <item><see cref="texture"/> 经 <c>MaterialPropertyBlock</c> 写到渲染器上，<b>不走
-    /// <c>sharedMaterial.SetTexture</c></b>——后者会就地改写材质<b>资产</b>，在编辑器里换一次装就把
-    /// 磁盘上的 .mat 弄脏了，且同一材质的所有使用者都会跟着变。属性块是逐渲染器的，没有这个问题。</item>
+    /// <item><see cref="texture"/> 写到该槽位的<b>私有材质实例</b>上（组件初始化时克隆、销毁时释放），
+    /// <b>不改材质资产</b>——就地改资产会在编辑器里换一次装就把磁盘上的 .mat 弄脏，
+    /// 且同一材质的所有使用者都会跟着变。</item>
     /// </list>
     /// </summary>
     [Serializable]
@@ -49,13 +49,13 @@ namespace Ale.AnimSimulatorSystem
         [Tooltip("目标渲染器")]
         public Renderer renderer;
 
-        [Tooltip("材质槽位下标：材质替换写 sharedMaterials 的第几个槽位。贴图替换不使用本项。"), Min(0)]
+        [Tooltip("材质槽位下标：材质替换与贴图替换都作用在 sharedMaterials 的这个槽位上。"), Min(0)]
         public int materialIndex;
 
         [Tooltip("替换用的材质（可选）：填了则替换 sharedMaterials[Material Index]。")]
         public Material material;
 
-        [Tooltip("替换用的贴图（可选）：填了则经 MaterialPropertyBlock 写到渲染器上，不改材质资产。")]
+        [Tooltip("替换用的贴图（可选）：填了则写到该槽位的私有材质实例上，不改材质资产。")]
         public Texture texture;
 
         [Tooltip("贴图属性名：留空则用 _BaseMap（URP）。内置管线的材质一般用 _MainTex。")]
