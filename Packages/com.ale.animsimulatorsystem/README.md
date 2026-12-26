@@ -145,7 +145,7 @@
 
 - 打开示例场景。
   - 按上面 [示例场景](#示例场景) 一节的步骤，先从 Package Manager 的 Samples 页导入 Demo。
-  - 打开导入后的 `Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\AnimSimulatorSystemDemo.unity` 场景。
+  - 打开导入后的 `Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\` 里的 `AnimSimulatorSystemDemo_Spine.unity` 或 `AnimSimulatorSystemDemo_Live2D.unity` 场景。
   - 在示例场景中，可以直接点击运行游戏，测试 动画模拟器系统 的功能。
 
 ![alt text](Docs~/image-61.png)
