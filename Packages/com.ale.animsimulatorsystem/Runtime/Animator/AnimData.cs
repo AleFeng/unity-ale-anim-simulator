@@ -93,6 +93,9 @@ namespace Ale.AnimSimulatorSystem
         // 出来的实例恒为「完全覆盖」，即与本字段引入之前的行为完全一致。
         private float _blendWeight = 1f;
 
+        // 进度由玩家驱动（拖拽 / 旋转 / 按压）：速度 0 是有意的，不告警。运行时标记，不序列化。
+        internal bool isProgressDriven;
+
         /// <summary>
         /// 解析实际要播放的动画名。未填写 <see cref="animName"/> 时返回 <c>null</c>。
         /// </summary>

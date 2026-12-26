@@ -981,6 +981,7 @@ namespace Ale.AnimSimulatorSystem
             // 不循环，播放速度为0。由玩家操作 直接设置动画进度。
             _animDataCurrent.isLoop = false;
             _animDataCurrent.speed = 0f;
+            _animDataCurrent.isProgressDriven = true;
             // 播放动画
             animator.PlayAnim(_animDataCurrent);
             // 联动动画同样交给玩家驱动进度
@@ -988,6 +989,7 @@ namespace Ale.AnimSimulatorSystem
             {
                 linkedData.isLoop = false;
                 linkedData.speed = 0f;
+                linkedData.isProgressDriven = true;
                 animator.PlayAnim(linkedData);
             }
         }

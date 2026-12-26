@@ -662,20 +662,19 @@ namespace Ale.AnimSimulatorSystem
         /// 用脚本或编辑器批量生成的，要特别留意——<c>SerializedProperty.arraySize</c> 造出来的数组元素
         /// <b>不会执行 C# 字段初始化器</b>，带默认值的字段会全是 0。</para>
         ///
-        /// <para>拖拽 / 旋转 / 按压这类<b>由玩家驱动进度</b>的动作同样不该把速度设为 0：它们以正常速度起播，
-        /// 首次写入进度时会自动切到采样通道。</para>
+        /// <para>拖拽 / 旋转 / 按压这类<b>由玩家驱动进度</b>的动作例外：<c>AnimActionPlayer</c> 起播时
+        /// 有意把速度置 0 并打上 <see cref="AnimData.isProgressDriven"/> 标记，不告警。</para>
         /// </summary>
         private void WarnIfSpeedZero(AnimData animData, string animName)
         {
-            if (_animSpeedZeroWarned) return;
+            if (_animSpeedZeroWarned || animData.isProgressDriven) return;
             // 与两个后端的判据保持一致：它们取的都是 Mathf.Abs(speed)
             if (Mathf.Abs(animData.speed) > 0f) return;
 
             _animSpeedZeroWarned = true;
             AnimSimLog.Warn(this,
                 $"动画 '{animName}' 的播放速度为 0，将定格在起始帧、不会播放（本告警只出一次）。" +
-                "若它由 动画动作播放器 触发，请检查该动作的 Click Mode Anim Play Speed 是否被置零（默认 1）；" +
-                "拖拽 / 旋转 / 按压这类由玩家驱动进度的动作也不需要把它设为 0。" +
+                "若它由 动画动作播放器 触发，请检查该动作的 Click Mode Anim Play Speed 是否被置零（默认 1）。" +
                 $"GameObject={gameObject.name}");
         }
 
