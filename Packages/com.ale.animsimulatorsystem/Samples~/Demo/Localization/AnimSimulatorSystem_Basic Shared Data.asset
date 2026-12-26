@@ -28,7 +28,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 644273291264
-    m_Key: ProgressBar_Level_Arm
+    m_Key: ProgressBar_Level_Leg
     m_Metadata:
       m_Items: []
   - m_Id: 2083095724032
@@ -145,6 +145,10 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 7666301374709760
     m_Key: Actor_Test_AnimAction_Test
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119729057283694592
+    m_Key: ProgressBar_Level_Hip
     m_Metadata:
       m_Items: []
   m_Metadata:

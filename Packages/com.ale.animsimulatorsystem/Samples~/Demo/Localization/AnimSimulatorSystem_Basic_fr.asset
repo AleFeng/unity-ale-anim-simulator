@@ -27,7 +27,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 644273291264
-    m_Localized: "Sensibilit\xE9 du bras"
+    m_Localized: "Sensibilit\xE9 des jambes"
     m_Metadata:
       m_Items: []
   - m_Id: 2083095724032
@@ -148,6 +148,10 @@ MonoBehaviour:
       m_Items: []
   - m_Id: 7666301374709760
     m_Localized: Test d'action
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119729057283694592
+    m_Localized: "Sensibilit\xE9 des hanches"
     m_Metadata:
       m_Items: []
   references:

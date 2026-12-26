@@ -164,7 +164,9 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 > ⚠️ **URP 工程还有三项必需设置，缺一不可且都不会报错**：渲染管线资产的 Renderer List 里要有 `CubismURPRenderer.asset` 并**设为 Default**（否则模型完全不显示）；**HDR Precision 要设为 64 Bits**（32 位的颜色格式没有 alpha 通道，会导致除模型外**满屏漆黑**）；需要排在模型**之后**的东西（背景等）必须走**不透明队列**（Cubism 的绘制通道在常规透明队列之前，否则会盖住模型）。三项的成因与排查见[详细文档](#-详细文档)的「URP 工程的三项必需设置」。
 
 ### 导入演示 Sample（可选）
-装好后在 Package Manager 里选中本包 → `Samples` → 导入 **Anim Simulator System Demo**（配置资产 `AnimSimulatorConfig` + 管理器预制体 + 多语言表 + UI 示例场景），打开其中的 `AnimSimulatorSystemDemo.unity` 可直接进 Play 体验。
+装好后在 Package Manager 里选中本包 → `Samples` → 导入 **Anim Simulator System Demo**（配置资产 `AnimSimulatorConfig` + 管理器预制体 + 多语言表 + UI 示例场景），打开示例场景进 Play 即可体验：
+- `AnimSimulatorSystemDemo_Spine.unity`：需要 Spine 运行时（URP 工程含 `urp-shaders`）和 `ASS_SPINE`。
+- `AnimSimulatorSystemDemo_Live2D.unity`：需要 Live2D Cubism SDK 和 `ASS_LIVE2D`，URP 工程还要做好上面的三项必需设置。
 
 导入后的位置：`Assets/Samples/Anim Simulator System/<版本号>/Anim Simulator System Demo/`。
 

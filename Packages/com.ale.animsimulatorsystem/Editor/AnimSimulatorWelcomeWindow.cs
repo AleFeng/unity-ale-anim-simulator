@@ -22,7 +22,6 @@ namespace Ale.AnimSimulatorSystem.Editor
         // Library/PackageCache/<name>@<hash>/，写死的路径根本不存在。而 Docs~ 带 ~ 后缀、
         // 不进 AssetDatabase，也没法用 AssetDatabase 那套 API 解析。
         private const string ReadmePath = "README.md";
-        private const string LogoPath   = "Docs~/Images/AnimSimulatorSystem_Logo.png";
 
         /// <summary>
         /// 「把样例登记进 Addressables」的注入钩子。默认 null，对应的区块也就不绘制。
@@ -52,10 +51,6 @@ namespace Ale.AnimSimulatorSystem.Editor
         private bool _initialized;
         private bool _pendingRecompile;
         private Vector2 _scroll;
-
-        // Logo 纹理缓存（从磁盘加载，FilterMode.Point 保持像素锐利）
-        private Texture2D _logoTexture;
-        private bool _logoLoadAttempted;
 
         #region 打开窗口
 
@@ -90,17 +85,6 @@ namespace Ale.AnimSimulatorSystem.Editor
         private void OnEnable()
         {
             _initialized = false;
-            _logoTexture = null;
-            _logoLoadAttempted = false;
-        }
-
-        private void OnDisable()
-        {
-            if (_logoTexture)
-            {
-                DestroyImmediate(_logoTexture);
-                _logoTexture = null;
-            }
         }
 
         private void LoadState()
@@ -185,21 +169,6 @@ namespace Ale.AnimSimulatorSystem.Editor
             GUILayout.FlexibleSpace();
 
             EditorGUILayout.Space(20);
-            var logo = GetLogoTexture();
-            if (logo)
-            {
-                const int displaySize = 128;
-                EditorGUILayout.BeginHorizontal();
-                GUILayout.FlexibleSpace();
-                Rect logoRect = GUILayoutUtility.GetRect(
-                    displaySize, displaySize,
-                    GUILayout.Width(displaySize), GUILayout.Height(displaySize));
-                GUI.DrawTexture(logoRect, logo, ScaleMode.ScaleToFit, true);
-                GUILayout.FlexibleSpace();
-                EditorGUILayout.EndHorizontal();
-                EditorGUILayout.Space(6);
-            }
-
             EditorGUILayout.LabelField($"Anim Simulator System  v{Version}", headerStyle);
             EditorGUILayout.LabelField(Tr("基于 Spine / Live2D / Unity 动画的 2D 动画模拟器"), subStyle);
             GUILayout.FlexibleSpace();
@@ -539,42 +508,6 @@ namespace Ale.AnimSimulatorSystem.Editor
             return string.IsNullOrEmpty(root)
                 ? null
                 : System.IO.Path.GetFullPath(System.IO.Path.Combine(root, packageRelativePath));
-        }
-
-        #endregion
-
-        #region Logo
-
-        /// <summary>
-        /// FilterMode.Point 确保放大时像素边缘保持锐利清晰。结果缓存，避免每帧重复 I/O。
-        /// Logo 文件不存在时静默跳过绘制（<c>Docs~</c> 不被 AssetDatabase 索引，走文件系统读取）。
-        /// </summary>
-        private Texture2D GetLogoTexture()
-        {
-            if (_logoTexture) return _logoTexture;
-            if (_logoLoadAttempted) return null;
-
-            _logoLoadAttempted = true;
-
-            string logoPath = ResolvePackagePath(LogoPath);
-            if (string.IsNullOrEmpty(logoPath) || !System.IO.File.Exists(logoPath)) return null;
-
-            byte[] bytes = System.IO.File.ReadAllBytes(logoPath);
-            var tex = new Texture2D(64, 64, TextureFormat.RGBA32, false, false)
-            {
-                filterMode = FilterMode.Point,   // 像素锐利，无插值模糊
-                wrapMode   = TextureWrapMode.Clamp
-            };
-            if (tex.LoadImage(bytes))
-            {
-                _logoTexture = tex;
-            }
-            else
-            {
-                DestroyImmediate(tex);
-            }
-
-            return _logoTexture;
         }
 
         #endregion

@@ -95,16 +95,19 @@
 - 示例场景（Demo）以 **UPM 的 Sample 形式随包分发**，需要先导入才会出现在工程里。
   - 导入：菜单 `Window > Package Manager` → 左侧选中 **Anim Simulator System** → 右侧 **Samples** 页 → 点击 `Anim Simulator System Demo` 的 [Import]。
   - 导入后的位置：`Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\`
-  - 打开其中的 `AnimSimulatorSystemDemo.unity`，直接 运行游戏 就能在 Game窗口 中看到 动画模拟器系统 的演示内容。
+  - 里面有两个示例场景，按要看的后端打开其中一个，直接 运行游戏 就能在 Game窗口 中看到 动画模拟器系统 的演示内容：
+    - `AnimSimulatorSystemDemo_Spine.unity`：需要先装 Spine 运行时（URP 工程含 `urp-shaders`）并启用 `ASS_SPINE`。
+    - `AnimSimulatorSystemDemo_Live2D.unity`：需要先导入 Live2D Cubism SDK、启用 `ASS_LIVE2D`，URP 工程还要做好那三项必需设置。
+    - 安装与启用的方法见下面的 [Spine 接入](#spine-接入) 与 [Live2D 接入](#live2d-接入)。
 
 > Sample 是**复制**到 `Assets` 下的，属于你自己的工程资产，可以随意修改，不会被包升级覆盖。反过来，包本体位于 `Packages\com.ale.animsimulatorsystem\`，不要把游戏资产放进去。
 
-<video controls="" poster="" src="Docs~/Movie_004.mp4" ></video>
+<video controls="" poster="" src="https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4" ></video>
 
 ![alt text](Docs~/image-59.png)
 
 - 示例视频
-  - 可以在 [视频链接](Docs~/Movie_004.mp4)
+  - 可以在 [视频链接](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)
     中，点击 [View raw]按钮，下载视频 进行观看。
 
 ![alt text](Docs~/image-51.png)
