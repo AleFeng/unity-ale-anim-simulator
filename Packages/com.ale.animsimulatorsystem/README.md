@@ -254,12 +254,15 @@ Spine 的 Unity 运行时以 **git URL** 分发（不在 UPM 注册表中），�
 
 - **State Name**：状态名称，例如 `idle`。
 - **Spine Skeleton Animation**（可选）：该状态专用的渲染器。留空则用上面配置的默认渲染器；**填了则该状态的动画会播到这个渲染器上**，用于一个角色由多个 Spine 模型拼成的场合（该渲染器会随状态的启用 / 停用自动淡入淡出）。
+  > **两个模型同时显示时，给它们配不同的 Anim Track Sub。** 轨道不区分模型，配成同一条时只有一个会动，控制台会警告一次。动作播放器播在默认模型上，它用的轨道也要和其他模型错开。
 - **Spine Anim Datas**：这个状态要播放的动画列表，每条包含：
   - **Anim Name**：动画名，即在 Spine 中制作动画时起的名字。**Spine 侧按名直接在骨架数据中查找，不需要额外的查找表**（这是与 Live2D 的一处差异）。
   - **Anim Track / Anim Track Sub**：动画轨道与子轨道。**Spine 的 `AnimationState` 轨道数不受限制**，本系统的轨道号（`主轨道 × 10 + 子轨道`）无需像 Live2D 那样映射到有限的层；SpineAnimator 内部只做一次<b>保序压缩</b>（把 `Action` / `Other` 这两个大枚举值收敛到紧凑序号），配置与行为都不受影响。
   - **Is Loop / Is Reverse / Speed**：是否循环、是否反向、播放速度倍率。
   - **Start Delay Time**：起播延迟（秒）。
   - **Loop Interval Time Range**：循环间隔（秒）。仅循环动画有效，填非零范围后，每播完一次会在该范围内随机等待一段时间再播下一次——用于眨眼、耳朵抖动这类「偶尔来一下」的动画。
+
+用 `SwitchAnimStateArray` 切换状态时，新旧状态共用的模型一直显示，只换动画；只有旧状态用到的模型淡出，只有新状态用到的淡入。状态名不在列表里时，控制台会警告并列出可用的名称。
 
 ### 四、Spine 皮肤
 
@@ -331,6 +334,7 @@ Live2D 角色预制体的搭法与 Spine 一致，只是组件不同：
   - **Live2D Render Controller**：模型的 `CubismRenderController`。本系统以它作为「渲染器」，淡入淡出即补间它的 Opacity。
   - **Live2D Motion Controller**：上面添加的 `CubismMotionController`。
   - **Live2D State Data**：状态名 → 该状态要播的一组动画。与 Spine 的状态数据列表一一对应。
+    - 其中的 **Live2D Render Controller**（可选）是该状态专用的模型，留空则用默认的。它只决定淡入淡出哪个模型，动作一律由上面那一个 Live2D Motion Controller 播放。多个模型同时显示时，各状态的动画要配不同的 Anim Track Sub，否则控制台会警告一次。
 - 根物体上再挂 **`AnimActor`**，把 `Live2DAnimator` 拖到它的 Animator 栏。之后的皮肤组、动画动作播放器配置与 Spine 完全相同。
 
 ### 三、动作查找表（必填）
@@ -417,7 +421,7 @@ Cubism **没有「按名查找动作」的 API**——motion3.json 导入后会�
 - 挂载 **`UnityAnimator`**，并配置：
   - **Unity Animator**：上面那个 `Animator` 组件。添加组件时会自动寻找并填入。
   - **Unity State Data**：状态名 → 该状态要播的一组动画。与 Spine / Live2D 的状态数据列表一一对应。
-    - 其中的 **Unity Animator**（可选）是该状态专用的渲染器，留空则用默认的。用于一个角色由多个模型拼成的场合。
+    - 其中的 **Unity Animator**（可选）是该状态专用的渲染器，留空则用默认的。用于一个角色由多个模型拼成的场合。多个模型同时显示时，给它们配不同的 Anim Track Sub，否则只有一个会动，控制台会警告一次。
   - **Unity Anim Clips**：动画查找表，见下。
 - 根物体上再挂 **`AnimActor`**，把 `UnityAnimator` 拖到它的 Animator 栏。之后的皮肤组、动画动作播放器配置与另两个后端完全相同。
 

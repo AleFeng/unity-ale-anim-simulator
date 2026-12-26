@@ -302,6 +302,9 @@ namespace Ale.AnimSimulatorSystem
         private readonly Dictionary<Component, int> _dicRendererUsageCount =
             new Dictionary<Component, int>();
 
+        // 正在显示（含淡入途中）的渲染器，由 FadeAnimator 维护。切换状态时据此决定要不要占住它
+        private readonly HashSet<Component> _shownRenderers = new HashSet<Component>();
+
         /// <summary>初始化 动画状态：隐藏渲染器、建立状态表。</summary>
         private void InitAnimState()
         {
@@ -368,7 +371,12 @@ namespace Ale.AnimSimulatorSystem
             _listStateCurrent.Add(state);
 
             // 获取状态数据
-            if (_dicStateData.TryGetValue(state, out var stateData) == false) return;
+            if (_dicStateData.TryGetValue(state, out var stateData) == false)
+            {
+                AnimSimLog.Warn(this, $"状态名称 {state} 不存在，不会显示模型也不会播放动画，GameObject={gameObject.name}，" +
+                                      $"可用的状态：{(_dicStateData.Count > 0 ? string.Join("、", _dicStateData.Keys) : "（无。状态数据列表为空，或对应后端的宏没有开启）")}");
+                return;
+            }
 
             var rendererComp = ResolveStateRenderer(stateData);
             if (!rendererComp)
@@ -404,6 +412,9 @@ namespace Ale.AnimSimulatorSystem
                 int trackIndex = animData.AnimTrack;
                 string animName = animData.ResolveAnimName();
 
+                // 放在去重之前：被去重跳过的那条不会走到 PlayAnimImmediate
+                WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
+
                 // 循环动画去重：同一轨道上已在循环播放同名动画时跳过，避免把它重头拉起造成跳帧
                 if (animData.isLoop)
                 {
@@ -430,6 +441,50 @@ namespace Ale.AnimSimulatorSystem
             }
         }
 
+        // 轨道被另一个模型占用的告警只出一次
+        private bool _trackConflictWarned;
+
+        /// <summary>
+        /// 该轨道正被另一个模型占用时告警一次。轨道的记录不区分模型：
+        /// 同名循环会被去重跳过，不同名的停止与恢复会落到错的模型上。
+        /// </summary>
+        private void WarnIfTrackUsedByOtherRenderer(Component rendererParam, int trackIndex)
+        {
+            if (_trackConflictWarned) return;
+
+            // 轨道上正在播的
+            if (_trackToAnimDataListPlayingMap.TryGetValue(trackIndex, out var listPlaying) && listPlaying.Count > 0
+                && _trackToRenderer.TryGetValue(trackIndex, out var rendererOther) && rendererOther && rendererOther != rendererParam)
+            {
+                WarnTrackConflict(rendererParam, rendererOther, trackIndex);
+                return;
+            }
+
+            // 在场状态的循环动画即使此刻没在播也算占用：可能正在等起播延时或循环间隔
+            foreach (var state in _listStateCurrent)
+            {
+                if (!_dicStateData.TryGetValue(state, out var stateData) || stateData.animDatas == null) continue;
+                rendererOther = ResolveStateRenderer(stateData);
+                if (!rendererOther || rendererOther == rendererParam) continue;
+
+                foreach (var animData in stateData.animDatas)
+                {
+                    if (animData == null || !animData.isLoop || animData.AnimTrack != trackIndex) continue;
+                    WarnTrackConflict(rendererParam, rendererOther, trackIndex);
+                    return;
+                }
+            }
+        }
+
+        private void WarnTrackConflict(Component rendererParam, Component rendererOther, int trackIndex)
+        {
+            _trackConflictWarned = true;
+            AnimSimLog.Warn(this,
+                $"轨道 {trackIndex} 已被模型 {rendererOther.name} 占用，模型 {rendererParam.name} 又要用它，" +
+                "其中一个会不动或停不下来（本告警只出一次）。请给两个模型配不同的动画子轨道。" +
+                $"GameObject={gameObject.name}");
+        }
+
         /// <summary>移除 动画状态。</summary>
         public void RemoveAnimState(string state)
         {
@@ -454,17 +509,7 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
-            // 计数器减少
-            if (_dicRendererUsageCount.TryGetValue(rendererComp, out var count))
-            {
-                count--;
-                if (count == 0)
-                    // 不再使用该渲染器，淡出隐藏
-                    FadeAnimator(false, rendererComp);
-                // 更新计数器
-                count = count < 0 ? 0 : count; // 避免负数
-                _dicRendererUsageCount[rendererComp] = count;
-            }
+            ReleaseRenderer(rendererComp);
 
             if (stateData.animDatas == null) return;
             // 移除 状态数据中配置的 动画
@@ -493,6 +538,20 @@ namespace Ale.AnimSimulatorSystem
             }
         }
 
+        /// <summary>渲染器的使用计数减一，减到 0 时淡出隐藏。</summary>
+        private void ReleaseRenderer(Component rendererComp)
+        {
+            if (!_dicRendererUsageCount.TryGetValue(rendererComp, out var count)) return;
+
+            count--;
+            if (count == 0)
+                // 不再使用该渲染器，淡出隐藏
+                FadeAnimator(false, rendererComp);
+            // 更新计数器
+            count = count < 0 ? 0 : count; // 避免负数
+            _dicRendererUsageCount[rendererComp] = count;
+        }
+
         /// <summary>切换状态列表：整体切换到新的一组状态（差集移除、新增添加）。</summary>
         public void SwitchAnimStateArray(string[] states)
         {
@@ -505,12 +564,33 @@ namespace Ale.AnimSimulatorSystem
                 if (Array.IndexOf(states, existingState) < 0)
                     statesToRemove.Add(existingState);
             }
-            // 先移除 不存在的状态
-            foreach (var stateToRemove in statesToRemove)
-                RemoveAnimState(stateToRemove);
-            // 再添加 新的状态
+
+            // 先占住新状态也要用、且正在显示的渲染器：否则移除旧状态时计数归零，会淡出后从 0 重新淡入，闪一下
+            var renderersHeld = new HashSet<Component>();
             foreach (var newState in states)
-                AddAnimState(newState);
+            {
+                if (string.IsNullOrEmpty(newState) || !_dicStateData.TryGetValue(newState, out var stateData)) continue;
+                var rendererComp = ResolveStateRenderer(stateData);
+                if (!rendererComp || !_shownRenderers.Contains(rendererComp)) continue;
+                if (!_dicRendererUsageCount.TryGetValue(rendererComp, out var count) || count <= 0) continue;
+                if (renderersHeld.Add(rendererComp)) _dicRendererUsageCount[rendererComp] = count + 1;
+            }
+
+            try
+            {
+                // 先移除 不存在的状态
+                foreach (var stateToRemove in statesToRemove)
+                    RemoveAnimState(stateToRemove);
+                // 再添加 新的状态
+                foreach (var newState in states)
+                    AddAnimState(newState);
+            }
+            finally
+            {
+                // 中途抛异常也要放开，否则这个渲染器再也不会淡出
+                foreach (var rendererComp in renderersHeld)
+                    ReleaseRenderer(rendererComp);
+            }
         }
 
         #endregion
@@ -748,6 +828,8 @@ namespace Ale.AnimSimulatorSystem
             // 引用地址作为唯一标识：外部调用接口时一般会 new 一份新数据，引用地址是唯一的。
             if (animDataListPlaying.Contains(animData)) return;
 
+            WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
+
             // 交给后端播放
             if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return;
 
@@ -927,6 +1009,9 @@ namespace Ale.AnimSimulatorSystem
             if (_dicRendererFadeHandle.TryGetValue(rendererParam, out var handleFadeCur))
                 handleFadeCur.Complete();
 
+            if (isFadeIn) _shownRenderers.Add(rendererParam);
+            else _shownRenderers.Remove(rendererParam);
+
             // 如果是淡入，确保对象是激活状态
             if (isFadeIn)
                 rendererParam.gameObject.SetActive(true);
@@ -1102,6 +1187,8 @@ namespace Ale.AnimSimulatorSystem
                 if (!kv.Value) _prunedTrackScratch.Add(kv.Key);
             foreach (var dead in _prunedTrackScratch)
                 _trackToRenderer.Remove(dead);
+
+            _shownRenderers.RemoveWhere(x => !x);
 
             _prunedRendererScratch.Clear();
             _prunedTrackScratch.Clear();

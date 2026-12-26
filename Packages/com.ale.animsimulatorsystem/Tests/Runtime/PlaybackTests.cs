@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -122,6 +123,158 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             CollectionAssert.AreEqual(new[] { "Play:body:10:idle", "Stop:body:10", "Clear:body" }, _animator.Calls);
             CollectionAssert.Contains(_animator.Log, "Alpha:body:1");
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchState_SameRenderer_KeepsAlpha()
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { Loop("run") } });
+            yield return null; // 等 Start 跑完
+            _animator.SwitchAnimStateArray(new[] { "idle" });
+            yield return new WaitForSeconds(0.2f);
+            _animator.Log.Clear();
+
+            _animator.SwitchAnimStateArray(new[] { "run" });
+            yield return new WaitForSeconds(0.2f);
+
+            // 透明度一次都没写过，自然也没有淡出收尾的 Clear
+            CollectionAssert.AreEqual(new[] { "Stop:body:10", "Play:body:10:run" }, _animator.Log);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+
+            // 占住的计数要还清：移除最后一个状态时仍会淡出
+            _animator.RemoveAnimState("run");
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchState_Hidden_ShowsAgain()
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { Loop("run") } });
+            yield return null; // 等 Start 跑完
+            _animator.SwitchAnimStateArray(new[] { "idle" });
+            yield return new WaitForSeconds(0.2f);
+
+            // 淡出还没走完就切状态
+            _animator.FadeAnimator(false);
+            _animator.SwitchAnimStateArray(new[] { "run" });
+            yield return new WaitForSeconds(0.2f);
+
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual("Play:body:10:run", _animator.Calls[_animator.Calls.Count - 1]);
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchState_OtherRenderer_CrossFades()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "ride", renderer = part, animDatas = new[] { Loop("ride") } });
+            yield return null; // 等 Start 跑完
+            _animator.SwitchAnimStateArray(new[] { "idle" });
+            yield return new WaitForSeconds(0.2f);
+
+            // 前后两个状态用的是同一条轨道，但旧的已经让出，不该警告
+            _animator.SwitchAnimStateArray(new[] { "ride" });
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body)); // 刚开始淡，不是瞬间切换
+            Assert.AreEqual(0f, _animator.AlphaOf(part));
+            yield return new WaitForSeconds(0.2f);
+
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchState_KeptStateLostItsRenderer_StillFadesOut()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "ride", renderer = part });
+            yield return null; // 等 Start 跑完
+            _animator.SwitchAnimStateArray(new[] { "idle", "ride" });
+            yield return new WaitForSeconds(0.2f);
+
+            // ride 的模型没了，会回退到 body，但它从没给 body 计过数
+            Object.DestroyImmediate(part.gameObject);
+            _animator.SwitchAnimStateArray(new[] { "ride" });
+            yield return new WaitForSeconds(0.2f);
+
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchState_UnknownName_WarnsWithAvailableNames()
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle" }, new FAnimStateData { stateName = "run" });
+            yield return null; // 等 Start 跑完
+
+            LogAssert.Expect(LogType.Warning, new Regex("rnu.*FakeActor.*idle.*run"));
+            _animator.SwitchAnimStateArray(new[] { "rnu" });
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TwoRenderers_SameTrack_WarnsOnce()
+        {
+            var blink = Loop("blink");
+            blink.startDelayTime = 0.05f; // 还没起播也算占用
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "body", animDatas = new[] { blink } },
+                new FAnimStateData { stateName = "part", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[] { Loop("blink"), Loop("blink") } });
+            yield return null; // 等 Start 跑完
+
+            LogAssert.Expect(LogType.Warning, new Regex("轨道 10 .*body.*part"));
+            _animator.SwitchAnimStateArray(new[] { "body", "part" });
+            _animator.PlayAnim(Loop("wave"));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TwoRenderers_ActionOnPartTrack_Warns()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData
+                { stateName = "part", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[] { Loop("idle") } });
+            yield return null; // 等 Start 跑完
+            _animator.AddAnimState("part");
+
+            LogAssert.Expect(LogType.Warning, new Regex("轨道 10 .*part.*body"));
+            _animator.PlayAnim(new AnimData("wave", 10));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TwoRenderers_StateOnActionTrack_Warns()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData
+                { stateName = "part", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[] { Loop("idle") } });
+            yield return null; // 等 Start 跑完
+            _animator.PlayAnim(Loop("wave"));
+
+            LogAssert.Expect(LogType.Warning, new Regex("轨道 10 .*body.*part"));
+            _animator.AddAnimState("part");
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator TwoRenderers_OwnTracks_BothPlayWithoutWarning()
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "body", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "part", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[] { new AnimData("idle", 11, isLoop: true) } });
+            yield return null; // 等 Start 跑完
+
+            _animator.SwitchAnimStateArray(new[] { "body", "part" });
+
+            CollectionAssert.AreEqual(new[] { "Play:body:10:idle", "Play:part:11:idle" }, _animator.Calls);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
