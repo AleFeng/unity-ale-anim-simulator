@@ -54,7 +54,7 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         #region 搭建
 
-        private static void Set(object target, string field, object value)
+        internal static void Set(object target, string field, object value)
         {
             for (var type = target.GetType(); type != null; type = type.BaseType)
             {
@@ -66,7 +66,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.Fail($"没有字段 {field}");
         }
 
-        private RectTransform NewRect(string name, Transform parent, float width = 100f, float height = 100f)
+        internal static RectTransform NewRect(string name, Transform parent, float width = 100f, float height = 100f)
         {
             var rect = (RectTransform)new GameObject(name, typeof(RectTransform)).transform;
             rect.SetParent(parent, false);
@@ -95,6 +95,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", go.transform));
             Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", go.transform));
             go.SetActive(true);
+            _manager.StartAnimSimulator(); // 没开始时不自动触发
             _logs.Clear();
         }
 
@@ -170,14 +171,14 @@ namespace Ale.AnimSimulatorSystem.Tests
             return value;
         }
 
-        private static IEnumerator WaitUntil(Func<bool> condition)
+        internal static IEnumerator WaitUntil(Func<bool> condition)
         {
             float deadline = Time.realtimeSinceStartup + 5f;
             while (!condition() && Time.realtimeSinceStartup < deadline) yield return null;
             Assert.IsTrue(condition(), "等待超时");
         }
 
-        private static IEnumerator Frames(int count)
+        internal static IEnumerator Frames(int count)
         {
             for (int i = 0; i < count; i++) yield return null;
         }

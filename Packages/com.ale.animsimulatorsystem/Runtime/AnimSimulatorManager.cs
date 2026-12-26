@@ -178,9 +178,12 @@ namespace Ale.AnimSimulatorSystem
         internal Camera PlayerCamera => playerCamera ? playerCamera : Camera.main;
 
         private bool _isAnimSimulatorStarted; // 动画模拟器 是否已开始
+
+        /// <summary>动画模拟器 是否已开始。结束时触发的动作完成回调里，已经是 <c>false</c>。</summary>
+        public bool IsAnimSimulatorStarted => _isAnimSimulatorStarted;
         
         /// <summary>
-        /// 开始 动画模拟器
+        /// 开始 动画模拟器。没有开始过、或已经结束时，不响应玩家的点击，进度条也不自动触发动作。
         /// </summary>
         public void StartAnimSimulator()
         {
@@ -192,16 +195,26 @@ namespace Ale.AnimSimulatorSystem
             // 淡入 角色与背景。可能被暂时隐藏，之后继续使用。
             ActorSlot.Fade(true);
             BackgroundSlot.Fade(true);
+
+            // 光标可能本来就停在角色上，不等它移动。零值是还没收到过光标位置
+            if (_cursorScreenPos != Vector2.zero) RefreshHover();
         }
         
         /// <summary>
-        /// 结束 动画模拟器
+        /// 结束 动画模拟器。正在播的动作会停掉，触发各自的完成回调。
         /// </summary>
+        /// <param name="clearAllData">淡出后是否卸载角色与背景。<c>false</c> 只是暂时隐藏，再次开始时原样出现；
+        /// 还在加载的也一样，等再次开始时才出现。</param>
         public void StopAnimSimulator(bool clearAllData = true)
         {
             if (!_isAnimSimulatorStarted) return; // 已经结束则不重复执行
             _isAnimSimulatorStarted = false;
-            
+
+            // 要赶在界面停用之前：动作的完成回调会让动作列表回到平时的样子
+            StopAllOperations();
+            // 完成回调里可能又开始了，以它为准
+            if (_isAnimSimulatorStarted) return;
+
             // 淡出 UI
             FadeOutUI(() =>
             {
@@ -384,6 +397,8 @@ namespace Ale.AnimSimulatorSystem
             {
                 // 打断在途的淡入，避免两条补间同帧互相争写 alpha。
                 ToolkitTween.Kill(uiCanvasGroup);
+                // 淡出途中按钮还看得见，先让它们点不着。淡入时 ApplyUiDisplay 会恢复
+                uiCanvasGroup.blocksRaycasts = false;
                 // 淡出动画
                 ToolkitTween.FadeCanvasGroup(uiCanvasGroup, 0f, UiFadeDuration, onComplete: () =>
                 {
@@ -393,9 +408,10 @@ namespace Ale.AnimSimulatorSystem
                     onComplete?.Invoke();
                 });
             }
-            else if (uiCanvas)
+            else
             {
-                uiCanvas.gameObject.SetActive(false);
+                if (uiCanvas) uiCanvas.gameObject.SetActive(false);
+                onComplete?.Invoke();
             }
         }
         #endregion
@@ -456,7 +472,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// UI 正在独占输入：为真时左键不再派发给角色。
         ///
-        /// <para>本系统的悬停判定是<b>相机物理射线</b>（见 <c>OnPointMove</c>），不经 GraphicRaycaster，
+        /// <para>本系统的悬停判定是<b>相机物理射线</b>（见 <c>HandlePointMove</c>），不经 GraphicRaycaster，
         /// 所以点在 UI 上的操作会照样穿透到后面的角色身上。配置面板展开时置位它，免得点开关、
         /// 拖滑条的动作被当成对角色的操作——拖滑条尤其危险，会被识别成拖拽型动作。</para>
         /// </summary>
@@ -477,7 +493,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 设置「UI」的显示配置：直接控制根 Canvas。
         /// </summary>
-        /// <param name="isOn">是否显示。关闭后点击屏幕任意处即可恢复（见 <c>OnLeftClick</c>）。</param>
+        /// <param name="isOn">是否显示。关闭后点击屏幕任意处即可恢复（见 <c>HandleLeftClick</c>）。</param>
         /// <param name="alpha">透明度。会被钳到 <see cref="UiDisplayAlphaMin"/> 以上，同时成为下一次淡入的目标值。</param>
         public void SetUiDisplay(bool isOn, float alpha)
         {
@@ -607,9 +623,6 @@ namespace Ale.AnimSimulatorSystem
 
         /// <summary>
         /// 把一次左键按下转给配置面板：落在面板之外就收起配置列表。
-        ///
-        /// <para>放在这里而不是内联进 <c>OnLeftClick</c>，是因为那个方法整个在
-        /// <c>ATK_INPUT_SYSTEM</c> 宏里，而本方法用到的字段在宏外——分开写两种宏配置都编得过。</para>
         /// </summary>
         /// <returns>列表是否因此被收起。为 <c>true</c> 时这次点击已被消费。</returns>
         private bool TryCollapseDisplayConfigPanelByClick()
@@ -726,30 +739,41 @@ namespace Ale.AnimSimulatorSystem
         }
         
 #if ATK_INPUT_SYSTEM
+        // 只取值转交，处理都在宏外：两种宏配置都编得过，测试也能直接驱动
+        private void OnPointMove(InputAction.CallbackContext ctx) => HandlePointMove(ctx.ReadValue<Vector2>());
+        private void OnLeftClick(InputAction.CallbackContext ctx) => HandleLeftClick(Mathf.Approximately(ctx.ReadValue<float>(), 1));
+
+        /// <summary>
+        /// 光标右键按下
+        /// </summary>
+        /// <param name="ctx"></param>
+        private void OnRightClick(InputAction.CallbackContext ctx)
+        {
+            // 判断左键按下还是抬起
+            bool isDown = Mathf.Approximately(ctx.ReadValue<float>(), 1);
+            
+            // 右键目前只维护按下状态：AnimActionPlayer 那两个接收方法的方法体是空的，已一并删除。
+            // 之后要接右键行为时，在这里补上分发即可。
+            if (isDown && _isRightClickDown == false)
+                _isRightClickDown = true;
+            else if (isDown == false && _isRightClickDown)
+                _isRightClickDown = false;
+        }
+#endif
+
         /// <summary>
         /// 光标移动处理
         /// 现在会从相机发射射线检测碰撞体，并尝试获取碰撞体上的 AnimActionPlayer 组件。
         /// 当检测到的 AnimActionPlayer 变化时，会调用 OnAnimActionPlayerChange(newPlayer)。
         /// </summary>
-        /// <param name="ctx"></param>
-        private void OnPointMove(InputAction.CallbackContext ctx)
+        /// <param name="screenPos">光标的屏幕坐标</param>
+        internal void HandlePointMove(Vector2 screenPos)
         {
             // 光标的屏幕坐标 更新
-            _cursorScreenPos = ctx.ReadValue<Vector2>();
-            // 射线检测 碰撞体
-            var hit = RaycastFromCamera(_cursorScreenPos, out Vector3 hitWorldPos);
-            // 命中，使用射线的命中点世界位置 作为 光标世界位置
-            _cursorWorldPos = hit ? hitWorldPos :
-                // 未命中，使用屏幕坐标转换的世界位置 作为 光标世界位置
-                ScreenToWorld(_cursorScreenPos);
-
-            // 从命中的对象上获取 AnimActionPlayer组件
-            AnimActionPlayer animActionPlayerFound = null;
-            if (hit)
-                // 获取 AnimActionPlayer组件
-                animActionPlayerFound = hit.GetComponent<AnimActionPlayer>();
-            // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
-            ReplaceAnimActionPlayer(animActionPlayerFound);
+            _cursorScreenPos = screenPos;
+            if (!_isAnimSimulatorStarted) return;
+            // 更新 光标悬停的模块
+            RefreshHover();
             
             // 处理拖拽移动
             if (_isLeftClickDown)
@@ -776,15 +800,36 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
         }
+
+        /// <summary>
+        /// 按光标当前的屏幕坐标，更新光标的世界坐标与悬停的 AnimActionPlayer。
+        /// </summary>
+        private void RefreshHover()
+        {
+            // 射线检测 碰撞体
+            var hit = RaycastFromCamera(_cursorScreenPos, out Vector3 hitWorldPos);
+            // 命中，使用射线的命中点世界位置 作为 光标世界位置
+            _cursorWorldPos = hit ? hitWorldPos :
+                // 未命中，使用屏幕坐标转换的世界位置 作为 光标世界位置
+                ScreenToWorld(_cursorScreenPos);
+
+            // 从命中的对象上获取 AnimActionPlayer组件
+            AnimActionPlayer animActionPlayerFound = null;
+            if (hit)
+                // 获取 AnimActionPlayer组件
+                animActionPlayerFound = hit.GetComponent<AnimActionPlayer>();
+            // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
+            ReplaceAnimActionPlayer(animActionPlayerFound);
+        }
         
         /// <summary>
         /// 光标左键点击处理
         /// </summary>
-        /// <param name="ctx"></param>
-        private void OnLeftClick(InputAction.CallbackContext ctx)
+        /// <param name="isDown">按下还是抬起</param>
+        internal void HandleLeftClick(bool isDown)
         {
-            // 判断左键按下还是抬起
-            bool isDown = Mathf.Approximately(ctx.ReadValue<float>(), 1);
+            if (!_isAnimSimulatorStarted) return;
+
             if (isDown && _isLeftClickDown == false)
             {
                 // 左键按下
@@ -820,8 +865,9 @@ namespace Ale.AnimSimulatorSystem
                 // 通知模块开始拖拽
                 if (_animActionPlayerHover)
                 {
+                    var playerClicked = _animActionPlayerHover;
                     // 通知模块开始拖拽
-                    bool isPlaySuccess = _animActionPlayerHover.OnLeftClickDown
+                    bool isPlaySuccess = playerClicked.OnLeftClickDown
                     (
                         _cursorWorldPos, 
                         (animActionPlayer) =>
@@ -838,17 +884,17 @@ namespace Ale.AnimSimulatorSystem
                         }
                     );
                     
-                    // 若动作播放成功
-                    if (isPlaySuccess)
+                    // 若动作播放成功，且还在播：起播触发的外部事件里可能已经停掉它，或结束了模拟器
+                    if (isPlaySuccess && playerClicked && playerClicked.AnimActionCurrent != null)
                     {
                         // 记录 当前正在播放的模块
-                        if (_animActionPlayerPlayingList.Contains(_animActionPlayerHover) == false)
-                            _animActionPlayerPlayingList.Add(_animActionPlayerHover);
+                        if (_animActionPlayerPlayingList.Contains(playerClicked) == false)
+                            _animActionPlayerPlayingList.Add(playerClicked);
                         // 按操作类型 播一次操作提示。必须在淡出之前取——
                         // 提示读的是本次真正播放的那一条（Random 类型是当场随机抽的，不等于列表选中项）。
-                        PlayOperationTip(_animActionPlayerHover, _animActionPlayerHover.AnimActionCurrent);
+                        PlayOperationTip(playerClicked, playerClicked.AnimActionCurrent);
                         // 淡出 动画动作列表
-                        FadeAnimActionList(_animActionPlayerHover, false);
+                        FadeAnimActionList(playerClicked, false);
                     }
                 }
             }
@@ -880,24 +926,29 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
         }
-        
+
         /// <summary>
-        /// 光标右键按下
+        /// 复位悬停、拖拽与按下，并停掉全部正在播的动作。
         /// </summary>
-        /// <param name="ctx"></param>
-        private void OnRightClick(InputAction.CallbackContext ctx)
+        private void StopAllOperations()
         {
-            // 判断左键按下还是抬起
-            bool isDown = Mathf.Approximately(ctx.ReadValue<float>(), 1);
-            
-            // 右键目前只维护按下状态：AnimActionPlayer 那两个接收方法的方法体是空的，已一并删除。
-            // 之后要接右键行为时，在这里补上分发即可。
-            if (isDown && _isRightClickDown == false)
-                _isRightClickDown = true;
-            else if (isDown == false && _isRightClickDown)
-                _isRightClickDown = false;
+            _isLeftClickDown = false;
+            _isDragging = false;
+            // 先清悬停：否则完成回调会把它的动作列表重新打开
+            ReplaceAnimActionPlayer(null);
+
+            // 进度条自动播的与循环的不在「正在播放」列表里，所以按名册停；同名被顶掉、玩家正在操作的不在名册里，故两张表都要。
+            // 停止会触发完成回调，回调可能改动这两张表，故另取一份。
+            var animActionPlayers = new List<AnimActionPlayer>(_animActionPlayerRegisterDic.Values);
+            animActionPlayers.AddRange(_animActionPlayerPlayingList);
+            foreach (var animActionPlayer in animActionPlayers)
+            {
+                if (!animActionPlayer) continue;
+                // 外部回调抛异常时照样往下走，否则界面与角色会停在「已结束却还显示着」
+                try { animActionPlayer.StopCurrentAnimAction(); }
+                catch (Exception e) { Debug.LogException(e, animActionPlayer); }
+            }
         }
-#endif
         #endregion
         #endregion
 
@@ -970,8 +1021,10 @@ namespace Ale.AnimSimulatorSystem
             // 注销 动画动作播放器
             if (!animActionPlayer) return false;
             
-            // 从 注册列表 移除
-            _animActionPlayerRegisterDic.Remove(animActionPlayer.ActionPlayerName);
+            // 从 注册列表 移除。重名时登记的可能是另一个，不能连它一起去掉
+            if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayer.ActionPlayerName, out var registered) &&
+                registered == animActionPlayer)
+                _animActionPlayerRegisterDic.Remove(animActionPlayer.ActionPlayerName);
             
             // 从 列表UI使用中列表 移除
             if (_animActionPlayerToUIListDic.TryGetValue(animActionPlayer, out var animActionListInstance))
@@ -1106,7 +1159,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 按动作的操作类型，在该播放器的动作列表 UI 上播一次操作提示动画。
         ///
-        /// <para><b>只在玩家真正按下时调用</b>（见 <c>OnLeftClick</c> 的按下分支）。刻意不放在
+        /// <para><b>只在玩家真正按下时调用</b>（见 <c>HandleLeftClick</c> 的按下分支）。刻意不放在
         /// <c>AnimActionPlayer</c> 内部的起播汇合点上——那里也会被进度条驱动的自动播放走到，
         /// 而自动播放没有操作者，画一只手反而令人困惑。</para>
         /// </summary>
@@ -1336,9 +1389,11 @@ namespace Ale.AnimSimulatorSystem
             progressBarInstance.ModifyProgressValue(valueModify);
         }
 
-        // 驱动 动作进度条 的自动触发
+        // 驱动 动作进度条 的自动触发。没在运行时先等着，开始后补上
         private void Update()
         {
+            if (!_isAnimSimulatorStarted) return;
+
             foreach (var progressBar in _progressBarInstanceDic.Values)
                 if (progressBar is UIActionProgressBar actionProgressBar && actionProgressBar)
                     actionProgressBar.TickAutoPlay(this);
@@ -1529,6 +1584,13 @@ namespace Ale.AnimSimulatorSystem
             /// <summary>当前实例上的动画演员组件；实例没挂该组件时为 <c>null</c>。</summary>
             public AnimActor Actor { get; private set; }
 
+            // 每次加载或卸载加一。加载完成时对不上，说明那次加载已经作废
+            private int _version;
+            // 是否被淡出了。加载途中淡出的，加载完成后先不实例化
+            private bool _isHidden;
+            // 淡出期间加载完成的预制体，等淡入时再实例化
+            private GameObject _prefabWaiting;
+
             public AnimAssetSlot(string label, AnimSimulatorManager owner, Func<string> folderGetter,
                                  Action<AnimActor> onLoaded = null, Action onUnloaded = null)
             {
@@ -1567,14 +1629,22 @@ namespace Ale.AnimSimulatorSystem
 
                 // 记录 当前地址（卸载时按同一地址释放）
                 Address = address;
-                // 使用 资产门面 加载并实例化。直接挂到管理器下，实例化时即完成父子关系，
-                // 免得先建到场景根部再重挂一次（其组件的 Awake 也就能在已挂好父节点的状态下执行）。
-                ToolkitAssets.InstantiateByAddress<GameObject>(Address, OnLoadComplete, _owner.transform);
+                _isHidden = false;
+                int version = _version;
+                // 不用门面的「加载并实例化」：作废的那次不能实例化，否则角色身上的动作播放器会先登记进管理器
+                ToolkitAssets.LoadByAddress<GameObject>(Address, prefab =>
+                {
+                    // 作废的直接丢弃。它的句柄在 Unload 里已按地址释放过，再释放会扣到同地址的下一次加载头上
+                    if (version == _version) OnLoadComplete(prefab);
+                });
             }
 
             /// <summary>卸载：销毁实例并释放资产句柄。两者是两件事，缺一不可。</summary>
             public void Unload()
             {
+                _version++;
+                _prefabWaiting = null;
+
                 if (InstanceGo)
                 {
                     // 本类不是 MonoBehaviour，Destroy 不在继承链上，需显式限定
@@ -1593,10 +1663,18 @@ namespace Ale.AnimSimulatorSystem
 
             /// <summary>
             /// 淡入 / 淡出。挂了 <see cref="AnimActor"/> 就走它的淡入淡出，否则退化为直接激活 / 禁用物体。
+            /// <para>还没初始化的角色也直接激活 / 禁用：它随后应用初始状态时会自己淡入，淡出拦不住。</para>
             /// </summary>
             public void Fade(bool fadeIn)
             {
-                if (Actor)
+                _isHidden = !fadeIn;
+                if (fadeIn && _prefabWaiting)
+                {
+                    Spawn(_prefabWaiting);
+                    return;
+                }
+
+                if (Actor && Actor.IsInitComplete)
                 {
                     if (fadeIn) Actor.FadeIn();
                     else Actor.FadeOut();
@@ -1607,17 +1685,25 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
 
-            private void OnLoadComplete(GameObject instance)
+            private void OnLoadComplete(GameObject prefab)
             {
-                // 加载失败，立刻卸载（把已记录的地址一并释放掉）
-                if (!instance)
+                // 加载失败，或管理器已被销毁：立刻卸载（把已记录的地址一并释放掉）
+                if (!prefab || !_owner)
                 {
                     Unload();
                     return;
                 }
 
-                InstanceGo = instance;
-                // 父节点已在实例化时设好，此处无需再挂。
+                if (_isHidden) _prefabWaiting = prefab;
+                else Spawn(prefab);
+            }
+
+            private void Spawn(GameObject prefab)
+            {
+                _prefabWaiting = null;
+                // 直接挂到管理器下，实例化时即完成父子关系，免得先建到场景根部再重挂一次
+                // （其组件的 Awake 也就能在已挂好父节点的状态下执行）。
+                InstanceGo = UnityEngine.Object.Instantiate(prefab, _owner.transform);
                 // 从实例上 获取 AnimActor组件
                 Actor = InstanceGo.GetComponent<AnimActor>();
                 if (!Actor) return;

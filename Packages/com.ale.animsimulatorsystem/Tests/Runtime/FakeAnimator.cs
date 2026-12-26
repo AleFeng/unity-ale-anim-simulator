@@ -29,8 +29,9 @@ namespace Ale.AnimSimulatorSystem.Tests
         public float Duration = 0.1f;
 
         /// <summary>默认渲染器（名为 body 的子物体）。</summary>
-        public Component Body { get; private set; }
+        public Component Body => _body;
 
+        [SerializeField] private Component _body; // 序列化：充当预制体时随实例化一起复制
         private FAnimStateData[] _states;
         private readonly Dictionary<Component, float> _alphas = new Dictionary<Component, float>();
         private readonly Dictionary<(Component, int), float> _progress = new Dictionary<(Component, int), float>();
@@ -50,7 +51,7 @@ namespace Ale.AnimSimulatorSystem.Tests
                 if (state.renderer) state.renderer.transform.SetParent(go.transform);
 
             var animator = go.AddComponent<FakeAnimator>();
-            animator.Body = body;
+            animator._body = body;
             animator._states = states;
             animator.StateInitList = Array.Empty<string>();
             animator.animFadeDuration = 0.02f;
@@ -66,7 +67,8 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         protected override Component ResolveDefaultRenderer() => Body;
 
-        protected override IEnumerable<FAnimStateData> EnumerateStateDatas() => _states;
+        protected override IEnumerable<FAnimStateData> EnumerateStateDatas()
+            => _states ?? new[] { new FAnimStateData { stateName = "idle" } }; // 实例化出来的副本带不过状态表，给一个默认的
 
         protected override bool PlayAnimOnRenderer(Component rendererParam, AnimData animData, int trackIndex)
         {

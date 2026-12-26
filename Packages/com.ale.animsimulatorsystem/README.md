@@ -516,6 +516,19 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - 将创建好的 AnimSimulatorConfig(动画模拟管理器配置)文件，拖拽到 AnimSimulatorManager预制体的 Inspector面板中的AnimSimulatorConfig栏中，作为它的 配置文件 进行使用。
 - 不过，AnimSimulatorManager 预制体上 已经做好了相关的配置，如无需要 <span style="color: rgb(255, 255, 0);">**<可不进行修改>**</span>。
 
+### 开始、结束与切换角色
+
+| 调用 | 效果 |
+|---|---|
+| `StartAnimSimulatorWithParam("角色")` 或 `("角色\|背景")` | 加载角色与背景，并开始。已经开始的，直接换成新的角色 / 背景 |
+| `StartAnimSimulator()` | 只开始：淡入界面，以及之前暂时隐藏的角色与背景 |
+| `StopAnimSimulator()` | 结束：淡出后卸载角色与背景 |
+| `StopAnimSimulator(false)` | 暂时隐藏：角色与背景留在内存里，再次开始时原样出现 |
+
+- ⚠️ **没有开始过、或已经结束时，不响应玩家的点击，进度条也不自动触发动作**。角色是自己摆进场景的，也要调用一次 `StartAnimSimulator()`。隐藏期间进度够了的自动触发，重新开始后会补上。
+- 结束时，正在播的动作都会停掉（包括循环动作），并触发各自的完成回调；拖拽到一半的不会留到下次。你自己的代码仍可以在结束后直接调用接口播动作，所以在完成回调里接播下一个动作的，请先看 `IsAnimSimulatorStarted`，结束后它是 `false`。
+- 连续加载多个角色时，只有最后要求的那个会出现，与谁先加载完无关。加载途中结束的，角色不会再冒出来；用 `StopAnimSimulator(false)` 结束的，等再次开始时才出现。
+
 ### ⚠️ 玩家相机（Player Camera）
 
 **这一项必须指向渲染角色的那台相机**，它同时决定三件事：

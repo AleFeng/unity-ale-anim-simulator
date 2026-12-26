@@ -1,0 +1,470 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Ale.Toolkit.Runtime;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.TestTools;
+using static Ale.AnimSimulatorSystem.Tests.ProgressBarTests;
+using Object = UnityEngine.Object;
+
+namespace Ale.AnimSimulatorSystem.Tests
+{
+    /// <summary>管理器：连续加载只留最后一个、隐藏期间不响应点击与自动触发、结束时的卸载与复位。</summary>
+    public class ManagerTests
+    {
+        /// <summary>手动控制完成时机与先后的加载器，并按地址记句柄的引用数。</summary>
+        private sealed class ManualLoader : IAssetLoader
+        {
+            public readonly List<(string address, Action<Object> onLoaded)> Requests = new List<(string, Action<Object>)>();
+            public readonly Dictionary<string, int> Refs = new Dictionary<string, int>();
+            public Transform PrefabRoot;
+            public Func<GameObject> CreatePrefab = () => new GameObject("Prefab", typeof(AnimActor));
+            public bool IsSync;
+
+            /// <summary>让第 index 次请求完成。</summary>
+            public void Complete(int index, bool isSuccess = true)
+            {
+                GameObject prefab = null;
+                if (isSuccess)
+                {
+                    prefab = CreatePrefab();
+                    prefab.name = Requests[index].address;
+                    prefab.transform.SetParent(PrefabRoot);
+                }
+                Requests[index].onLoaded(prefab);
+            }
+
+            public void LoadByAddress<T>(string address, GameObject owner, Action<T> onLoaded) where T : Object
+            {
+                Refs.TryGetValue(address, out int count);
+                Refs[address] = count + 1;
+                Requests.Add((address, asset => onLoaded(asset as T)));
+                if (IsSync) Complete(Requests.Count - 1);
+            }
+
+            public void ReleaseAddress(string address) => Refs[address]--;
+            public void Load<T>(AttributeValue value, int index, GameObject owner, Action<T> onLoaded) where T : Object => throw new NotSupportedException();
+            public void Load<T>(Object liveRef, string address, GameObject owner, Action<T> onLoaded) where T : Object => throw new NotSupportedException();
+            public void Release(GameObject owner) => throw new NotSupportedException();
+        }
+
+        private const float FadeTime = 0.8f; // 比界面淡出（0.5 秒）长一点
+
+        private readonly List<string> _started = new List<string>();
+        private IAssetLoader _loaderPrev;
+        private ManualLoader _loader;
+        private AnimSimulatorConfig _config;
+        private GameObject _templates;
+        private AnimSimulatorManager _manager;
+        private Canvas _canvas;
+        private Camera _camera;
+        private FakeAnimator _animator;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _started.Clear();
+            AnimActionPlayer.OnAnimActionStarted += RecordStart;
+            _loaderPrev = ToolkitAssets.Loader;
+            _templates = new GameObject("Templates");
+            _templates.SetActive(false);
+            ToolkitAssets.Loader = _loader = new ManualLoader { PrefabRoot = _templates.transform };
+            _config = ScriptableObject.CreateInstance<AnimSimulatorConfig>();
+            _config.actorAddressableFolder = "actor/";
+            _config.backgroundAddressableFolder = "background/";
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            AnimActionPlayer.OnAnimActionStarted -= RecordStart;
+            ToolkitAssets.Loader = _loaderPrev;
+            if (_animator) Object.DestroyImmediate(_animator.gameObject);
+            if (_manager) Object.DestroyImmediate(_manager.gameObject);
+            if (_camera) Object.DestroyImmediate(_camera.gameObject);
+            Object.DestroyImmediate(_templates);
+            Object.DestroyImmediate(_config);
+        }
+
+        private void RecordStart(AnimActionPlayer player, AnimAction action) => _started.Add(action.animName);
+
+        private void CreateManager(bool withCanvasGroup = true)
+        {
+            _camera = new GameObject("Camera").AddComponent<Camera>();
+            _camera.orthographic = true;
+            _camera.transform.position = new Vector3(0f, 0f, -10f);
+
+            var go = new GameObject("FakeManager");
+            go.SetActive(false);
+            _canvas = new GameObject("Canvas").AddComponent<Canvas>();
+            _canvas.transform.SetParent(go.transform);
+            _manager = go.AddComponent<AnimSimulatorManager>();
+            Set(_manager, "animSimulatorConfig", _config);
+            Set(_manager, "playerCamera", _camera);
+            Set(_manager, "uiCanvas", _canvas);
+            Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", _canvas.transform));
+            if (withCanvasGroup) Set(_manager, "uiCanvasGroup", _canvas.gameObject.AddComponent<CanvasGroup>());
+            go.SetActive(true);
+        }
+
+        // 场上由管理器加载出来的角色与背景
+        private string[] Loaded(bool onlyActive = false)
+            => _manager.GetComponentsInChildren<AnimActor>(!onlyActive).Select(x => x.name.Replace("(Clone)", "")).ToArray();
+
+        private AnimActionPlayer CreatePlayer(params AnimAction[] actions)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator, actions);
+            player.SetSelectedAnimAction(actions[0]);
+            return player;
+        }
+
+        private static AnimAction Action(string animName, EAnimActionOperationType type = EAnimActionOperationType.Click)
+            => new AnimAction { actionName = animName, animName = animName, actionOperationType = type };
+
+        private void PointAt(Vector3 worldPos) => _manager.HandlePointMove(_camera.WorldToScreenPoint(worldPos));
+
+        private void Click()
+        {
+            _manager.HandleLeftClick(true);
+            _manager.HandleLeftClick(false);
+        }
+
+        #region 加载
+
+        // 完成的先后与请求的先后无关，留下的始终是最后要求的那个
+        [UnityTest]
+        public IEnumerator Load_Twice_OnlyLastRemains([Values(false, true)] bool isLastDoneFirst)
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _manager.StartAnimSimulatorWithParam("B");
+            _loader.Complete(isLastDoneFirst ? 1 : 0);
+            _loader.Complete(isLastDoneFirst ? 0 : 1);
+            yield return null;
+
+            CollectionAssert.AreEqual(new[] { "actor/B.prefab" }, Loaded());
+            Assert.AreEqual(0, _loader.Refs["actor/A.prefab"]);
+            Assert.AreEqual(1, _loader.Refs["actor/B.prefab"]);
+
+            // 管理器认的也是 B：结束时卸载的就是它
+            _manager.StopAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.IsEmpty(Loaded());
+            Assert.AreEqual(0, _loader.Refs["actor/B.prefab"]);
+        }
+
+        [UnityTest]
+        public IEnumerator Load_BackAndForth_OnlyLastRemains()
+        {
+            CreateManager();
+            foreach (var name in new[] { "A", "B", "A", "B", "A" }) _manager.StartAnimSimulatorWithParam(name);
+            foreach (int index in new[] { 2, 4, 1, 0, 3 }) _loader.Complete(index);
+            yield return null;
+
+            CollectionAssert.AreEqual(new[] { "actor/A.prefab" }, Loaded());
+            Assert.AreEqual(1, _loader.Refs["actor/A.prefab"]);
+            Assert.AreEqual(0, _loader.Refs["actor/B.prefab"]);
+        }
+
+        [UnityTest]
+        public IEnumerator Load_StaleFailure_KeepsCurrent()
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _manager.StartAnimSimulatorWithParam("B");
+            _loader.Complete(1);
+            _loader.Complete(0, false);
+            yield return null;
+
+            CollectionAssert.AreEqual(new[] { "actor/B.prefab" }, Loaded());
+            Assert.AreEqual(1, _loader.Refs["actor/B.prefab"]);
+        }
+
+        [UnityTest]
+        public IEnumerator Load_Failure_ReleasesHandle()
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0, false);
+            yield return null;
+
+            CollectionAssert.IsEmpty(Loaded());
+            Assert.AreEqual(0, _loader.Refs["actor/A.prefab"]);
+        }
+
+        // isDuringFade：加载在界面淡出途中完成，还是淡出之后才完成
+        [UnityTest]
+        public IEnumerator Stop_WhileLoading_ActorNeverShows([Values(false, true)] bool clearAllData, [Values(false, true)] bool isDuringFade)
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A|bg");
+            _manager.StopAnimSimulator(clearAllData);
+            if (!isDuringFade) yield return new WaitForSeconds(FadeTime);
+            _loader.Complete(0);
+            _loader.Complete(1);
+            CollectionAssert.IsEmpty(Loaded(true));
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.IsEmpty(Loaded(true));
+            Assert.AreEqual(clearAllData ? 0 : 1, _loader.Refs["actor/A.prefab"]);
+
+            // 只是暂时隐藏的，重新开始时照常出现
+            _manager.StartAnimSimulator();
+            yield return null;
+            CollectionAssert.AreEquivalent(clearAllData ? new string[0] : new[] { "actor/A.prefab", "background/bg.prefab" }, Loaded(true));
+        }
+
+        // isInitComplete 为假：刚加载出来就隐藏，角色随后应用初始状态时会自己淡入，不能让它冒出来
+        [UnityTest]
+        public IEnumerator Stop_AfterLoaded_ActorStaysHidden_ThenShows([Values(false, true)] bool isInitComplete)
+        {
+            _loader.CreatePrefab = () =>
+            {
+                var animator = FakeAnimator.Create();
+                animator.StateInitList = new[] { "idle" };
+                Set(animator.gameObject.AddComponent<AnimActor>(), "animator", animator);
+                return animator.gameObject;
+            };
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            var body = _manager.GetComponentInChildren<FakeAnimator>().Body.gameObject;
+            if (isInitComplete)
+            {
+                yield return new WaitForSeconds(0.1f);
+                Assert.IsTrue(body.activeInHierarchy);
+            }
+
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsFalse(body.activeInHierarchy);
+
+            _manager.StartAnimSimulator();
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsTrue(body.activeInHierarchy);
+            Assert.AreEqual(1f, _manager.GetComponentInChildren<FakeAnimator>().AlphaOf(body.transform));
+        }
+
+        // 加载器当场完成（没装 Addressables 时）：先加载后开始，也照常出现
+        [UnityTest]
+        public IEnumerator Load_Sync_Shows()
+        {
+            _loader.IsSync = true;
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _manager.StartAnimSimulatorWithParam("B");
+            yield return null;
+            CollectionAssert.AreEqual(new[] { "actor/B.prefab" }, Loaded(true));
+        }
+
+        [UnityTest]
+        public IEnumerator Stop_RestartWhileFading_KeepsActor()
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            yield return null;
+            _manager.StopAnimSimulator();
+            yield return null;
+            _manager.StartAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.AreEqual(new[] { "actor/A.prefab" }, Loaded(true));
+            Assert.IsTrue(_canvas.GetComponent<CanvasGroup>().blocksRaycasts);
+        }
+
+        [UnityTest]
+        public IEnumerator Stop_Unloads([Values(false, true)] bool withCanvasGroup)
+        {
+            CreateManager(withCanvasGroup);
+            _manager.StartAnimSimulatorWithParam("A|bg");
+            _loader.Complete(0);
+            _loader.Complete(1);
+            yield return null;
+            Assert.AreEqual(2, Loaded().Length);
+
+            _manager.StopAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.IsEmpty(Loaded());
+            CollectionAssert.AreEqual(new[] { 0, 0 }, _loader.Refs.Values);
+            Assert.IsFalse(_canvas.gameObject.activeSelf);
+        }
+
+        #endregion
+
+        #region 隐藏期间
+
+        [UnityTest]
+        public IEnumerator Click_OnlyWhileStarted()
+        {
+            CreateManager();
+            CreatePlayer(Action("a"));
+            yield return null;
+
+            PointAt(Vector3.zero);
+            Click();
+            CollectionAssert.IsEmpty(_started, "没有开始过");
+
+            _manager.StartAnimSimulator();
+            Click();
+            Assert.AreEqual(1, _started.Count, "开始后光标不动也能点");
+            yield return new WaitForSeconds(0.3f);
+
+            _manager.StopAnimSimulator(false);
+            PointAt(Vector3.right * 100f);
+            PointAt(Vector3.zero);
+            Click();
+            Assert.AreEqual(1, _started.Count, "隐藏期间");
+
+            _manager.StartAnimSimulator();
+            Click();
+            Assert.AreEqual(2, _started.Count, "重新开始后");
+        }
+
+        // isReleasedWhileHidden：隐藏期间松手，还是重新开始之后才松手
+        [UnityTest]
+        public IEnumerator Stop_WhileDragging_StopsAction_NextClickWorks([Values(false, true)] bool isReleasedWhileHidden)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("drag", EAnimActionOperationType.Drag));
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            PointAt(Vector3.up * 0.1f);
+            Assert.IsNotNull(player.AnimActionCurrent);
+
+            _manager.StopAnimSimulator(false);
+            Assert.IsNull(player.AnimActionCurrent);
+            if (isReleasedWhileHidden) _manager.HandleLeftClick(false);
+            yield return null;
+
+            _manager.StartAnimSimulator();
+            if (!isReleasedWhileHidden) _manager.HandleLeftClick(false);
+            _manager.HandleLeftClick(true);
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        // 进度条自动播出来的、循环的，都不在“玩家正在操作”的名单里，结束时也要停
+        [UnityTest]
+        public IEnumerator Stop_StopsLoopAndAutoPlayed()
+        {
+            CreateManager();
+            var loop = Action("loop");
+            loop.isLoop = true;
+            var player = CreatePlayer(loop);
+            yield return null;
+            _manager.StartAnimSimulator();
+            _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Order);
+            Assert.IsNotNull(player.AnimActionCurrent);
+
+            _manager.StopAnimSimulator(false);
+            Assert.IsNull(player.AnimActionCurrent);
+        }
+
+        // 例如“做完这个动作就转场”：外部在动作事件里结束模拟器
+        [UnityTest]
+        public IEnumerator Stop_InsideStartedEvent_NoError([Values(false, true)] bool isRestart)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a"));
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) =>
+            {
+                _manager.StopAnimSimulator(false);
+                if (isRestart) _manager.StartAnimSimulator();
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Click(); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.IsNull(player.AnimActionCurrent);
+            var playing = (List<AnimActionPlayer>)typeof(AnimSimulatorManager)
+                .GetField("_animActionPlayerPlayingList", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager);
+            CollectionAssert.IsEmpty(playing, "已经停掉的不算正在播，否则它的动作列表不再打开");
+
+            _manager.StartAnimSimulator();
+            Click();
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        // 停动作时会触发外部的完成回调：抛异常不影响结束，在回调里重新开始则以它为准
+        [UnityTest]
+        public IEnumerator Stop_CompleteCallback([Values(false, true)] bool isRestart)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a"));
+            yield return null;
+            _manager.StartAnimSimulator();
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ =>
+            {
+                if (!isRestart) throw new Exception("来自回调");
+                _manager.StartAnimSimulator();
+            });
+            if (!isRestart) LogAssert.Expect(LogType.Exception, "Exception: 来自回调");
+
+            _manager.StopAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreEqual(isRestart, _canvas.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator Auto_WhileHidden_WaitsUntilStarted()
+        {
+            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
+            Set(view, "uiGroups", new UIProgressBarView.FUiGroup[0]);
+            _config.uiProgressBarViewPrefab = view;
+            _config.uiActionProgressBarDefault = NewRect("Bar", _templates.transform).gameObject.AddComponent<UIActionProgressBar>();
+            _config.actionProgressBarConfigs = new[]
+            {
+                new ActionProgressBarConfig
+                {
+                    progressName = "exp", uiGroupName = "",
+                    actionPlayConfigs = new[]
+                    {
+                        new ActionPlayConfig
+                        {
+                            actionPlayerName = "fake", animActionPlayType = EAnimActionPlayType.Auto,
+                            animActionSelectType = EAnimActionSelectType.Order, progressValueRequired = 60f, progressValueConsumed = 50f,
+                        },
+                    },
+                },
+            };
+            CreateManager();
+            var player = CreatePlayer(Action("busy"), Action("auto"));
+            yield return null;
+            _manager.StartAnimSimulator();
+            player.PlayAnimActionByType(EAnimActionSelectType.Order);
+            _manager.ModifyProgressBars("exp", 60f);
+
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(0.4f);
+            CollectionAssert.AreEqual(new[] { "busy" }, _started);
+            _manager.TryGetProgressValue("exp", out float value);
+            Assert.AreEqual(60f, value);
+
+            _manager.StartAnimSimulator();
+            yield return WaitUntil(() => _started.Count > 1);
+            _manager.TryGetProgressValue("exp", out value);
+            Assert.AreEqual(10f, value);
+        }
+
+        #endregion
+
+        [UnityTest]
+        public IEnumerator Unregister_SameName_KeepsTheOther()
+        {
+            CreateManager();
+            var first = CreatePlayer(Action("first"));
+            var second = FakeActionPlayer.Create(_animator, Action("second")); // 同名，顶掉 first
+            yield return null;
+
+            first.gameObject.SetActive(false);
+            _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Order);
+            Assert.IsNotNull(second.AnimActionCurrent);
+        }
+    }
+}

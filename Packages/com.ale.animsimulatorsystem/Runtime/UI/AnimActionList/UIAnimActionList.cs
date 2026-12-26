@@ -74,6 +74,8 @@ namespace Ale.AnimSimulatorSystem
             // 隐藏 动画动作 列表
             if (animActionListCanvasGroup)
                 animActionListCanvasGroup.alpha = 0f;
+            // 界面隐藏再显示时，动画机默认会回到淡出状态，与下面的 _isFadeIn / _isOpen 对不上，提示圈就再也不出现
+            if (animator) animator.keepAnimatorStateOnDisable = true;
         }
 
         /// <summary>
