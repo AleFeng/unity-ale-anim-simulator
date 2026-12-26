@@ -1045,8 +1045,10 @@ namespace Ale.AnimSimulatorSystem
                     animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
                     SetLinkedAnimsProgress(_animProgressDampingTarget);
                 }
-                // 修改 进度条的值
-                ModifyProgressBarsValue(_animProgressDampingTarget - _animProgressDampingStart);
+                // 修改 进度条的值。循环模式用环绕增量，直接相减会在绕回起点时多算一整份。
+                ModifyProgressBarsValue(_animProgressIsLoop
+                    ? _animProgressDampingDeltaLoop
+                    : _animProgressDampingTarget - _animProgressDampingStart);
                 CheckProgressTakeEffect(_animProgressDampingTarget);
             }
         }
@@ -1084,6 +1086,8 @@ namespace Ale.AnimSimulatorSystem
             float progressTarget = _animProgressDampingTarget;
             bool isProgressLoop = _animProgressIsLoop;
             float deltaLoop = _animProgressDampingDeltaLoop;
+            // 上一帧的补间参数，仅循环模式用
+            float tPrev = 0f;
 
             // 走线性、由回调自行算进度：本处需要的不是缓动曲线，而是「循环模式下沿最短环绕路径插值」。
             // unscaled: false —— 原先协程用的是 Time.deltaTime（受 timeScale 影响），保持一致。
@@ -1116,7 +1120,16 @@ namespace Ale.AnimSimulatorSystem
                     animator.SetAnimProgress(trackIndex, progressNew);
                     SetLinkedAnimsProgress(progressNew);
                     // 修改 进度条的值
-                    ModifyProgressBarsValue(progressNew - _animProgressDampingCurrent);
+                    if (isProgressLoop)
+                    {
+                        // 进度绕回起点时，规整后的两个进度相减约为 ±1，会多算一整份。改用这一帧沿环绕路径走过的量。
+                        ModifyProgressBarsValue(deltaLoop * (t - tPrev));
+                        tPrev = t;
+                    }
+                    else
+                    {
+                        ModifyProgressBarsValue(progressNew - _animProgressDampingCurrent);
+                    }
                     // 更新 当前进度值
                     _animProgressDampingCurrent = progressNew;
                     CheckProgressTakeEffect(progressNew);
