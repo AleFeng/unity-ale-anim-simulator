@@ -81,6 +81,13 @@ namespace Ale.AnimSimulatorSystem
         // 相机或部位一动，提示圈与列表就要跟着走。放在 LateUpdate：部位多半由动画在此之前移好。
         private void LateUpdate()
         {
+            if (_isTriggerLost && animator.isInitialized)
+            {
+                _isTriggerLost = false;
+                // 不复位其余的：显示出来的同一帧里可能已经触发了展开
+                if (_isFadeIn) TrySetTrigger(AnimatorTriggerFadeIn);
+            }
+
             if (!_animActionPlayerCurrent) return;
 
             // 没指定相机的管理器取 Camera.main，它可能中途换了，要与点击射线保持同一台
@@ -277,6 +284,13 @@ namespace Ale.AnimSimulatorSystem
         {
             if (!animator) return false;
 
+            // 激活过的不算：停用期间照样收得到，重新激活后生效
+            if (_triggersPresent == null && !animator.isInitialized)
+            {
+                _isTriggerLost = true;
+                return false;
+            }
+
             if (System.Array.IndexOf(TriggersPresent, trigger) < 0)
             {
                 if (trigger == AnimatorTriggerTipOnly && !_tipOnlyMissingWarned)
@@ -305,6 +319,8 @@ namespace Ale.AnimSimulatorSystem
         // 控制器上确实存在的那些触发器。null = 尚未探测成功。
         private int[] _triggersPresent;
         private bool _tipOnlyMissingWarned;
+        // 有触发器因为动画机还没初始化而没发出去：绑定播放器时画布从没激活过。显示出来后由 LateUpdate 补发淡入
+        private bool _isTriggerLost;
 
         /// <summary>
         /// <see cref="AnimatorTriggersAll"/> 中在当前控制器上<b>确实存在</b>的那些。

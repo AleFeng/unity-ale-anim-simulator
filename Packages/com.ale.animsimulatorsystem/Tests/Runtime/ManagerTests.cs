@@ -126,6 +126,27 @@ namespace Ale.AnimSimulatorSystem.Tests
         private static AnimAction Action(string animName, EAnimActionOperationType type = EAnimActionOperationType.Click)
             => new AnimAction { actionName = animName, animName = animName, actionOperationType = type };
 
+        // 每个名称一条动作进度条：够 60 时自动播一次，消耗 50
+        private void UseAutoBars(params string[] names)
+        {
+            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
+            Set(view, "uiGroups", new UIProgressBarView.FUiGroup[0]);
+            _config.uiProgressBarViewPrefab = view;
+            _config.uiActionProgressBarDefault = NewRect("Bar", _templates.transform).gameObject.AddComponent<UIActionProgressBar>();
+            _config.actionProgressBarConfigs = names.Select(x => new ActionProgressBarConfig
+            {
+                progressName = x, uiGroupName = "",
+                actionPlayConfigs = new[]
+                {
+                    new ActionPlayConfig
+                    {
+                        actionPlayerName = "fake", animActionPlayType = EAnimActionPlayType.Auto,
+                        animActionSelectType = EAnimActionSelectType.Order, progressValueRequired = 60f, progressValueConsumed = 50f,
+                    },
+                },
+            }).ToArray();
+        }
+
         private void PointAt(Vector3 worldPos) => _manager.HandlePointMove(_camera.WorldToScreenPoint(worldPos));
 
         private void Click()
@@ -134,9 +155,8 @@ namespace Ale.AnimSimulatorSystem.Tests
             _manager.HandleLeftClick(false);
         }
 
-        #region 加载
+        #region 动作列表界面
 
-        // 完成的先后与请求的先后无关，留下的始终是最后要求的那个
         [UnityTest]
         public IEnumerator ActionList_FollowsCameraAndPlayer()
         {
@@ -175,6 +195,107 @@ namespace Ale.AnimSimulatorSystem.Tests
                 Vector2.Distance(_camera.WorldToScreenPoint(player.transform.position), ui.position), 1f, what);
         }
 
+#if UNITY_EDITOR
+        // 与演示预制体的动画机同构：默认淡出，淡入后自动进平时的样子
+        private static readonly string[] ListTriggers = { "TriggerFadeIn", "TriggerFadeOut", "TriggerListOpen", "TriggerListClose", "TriggerTipOnly" };
+
+        private void UseAnimatedActionList()
+        {
+            var controller = new UnityEditor.Animations.AnimatorController();
+            controller.AddLayer("Base");
+            foreach (var trigger in ListTriggers) controller.AddParameter(trigger, AnimatorControllerParameterType.Trigger);
+            var machine = controller.layers[0].stateMachine;
+            var hidden = machine.AddState("Hidden");
+            var idle = machine.AddState("Idle");
+            var open = machine.AddState("Open");
+            void Link(UnityEditor.Animations.AnimatorState from, UnityEditor.Animations.AnimatorState to, string trigger)
+            {
+                var transition = from.AddTransition(to);
+                transition.duration = 0f;
+                transition.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, trigger);
+            }
+            Link(hidden, idle, "TriggerFadeIn");
+            Link(idle, hidden, "TriggerFadeOut");
+            Link(idle, open, "TriggerListOpen");
+            Link(open, idle, "TriggerListClose");
+            Link(open, hidden, "TriggerFadeOut");
+
+            var template = NewRect("ActionList", _templates.transform);
+            var animator = template.gameObject.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            var list = template.gameObject.AddComponent<UIAnimActionList>();
+            Set(list, "rectTrans", template);
+            Set(list, "animator", animator);
+            _config.uiAnimActionListPrefab = list;
+        }
+
+        private string ListState()
+        {
+            var info = _manager.GetComponentInChildren<UIAnimActionList>().GetComponent<Animator>().GetCurrentAnimatorStateInfo(0);
+            return new[] { "Hidden", "Idle", "Open" }.First(x => info.IsName(x));
+        }
+
+        // 角色自己摆在场景里的，播放器登记时画布还没激活
+        [UnityTest]
+        public IEnumerator ActionList_RegisteredBeforeStart_ShowsOnStart([Values(false, true)] bool isHovered)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            CreatePlayer(Action("a"));
+            yield return Frames(2);
+            if (isHovered) PointAt(Vector3.zero);
+
+            _manager.StartAnimSimulator();
+            yield return Frames(5);
+            Assert.AreEqual(isHovered ? "Open" : "Idle", ListState());
+        }
+
+        [UnityTest]
+        public IEnumerator ActionList_HideAndRestart_ShowsAgain()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            CreatePlayer(Action("a"));
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(FadeTime);
+            _manager.StartAnimSimulator();
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+        }
+
+        // 结束时画布先停用、角色后卸载。回收的列表再次显示时不能还亮着，那里已经没有播放器了
+        [UnityTest]
+        public IEnumerator ActionList_ReleasedWhileHidden_StaysHiddenOnRestart()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"));
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+
+            _manager.StopAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            Object.Destroy(player.gameObject);
+            yield return null;
+            _manager.StartAnimSimulator();
+            yield return Frames(5);
+            Assert.AreEqual("Hidden", ListState());
+        }
+#endif
+
+        #endregion
+
+        #region 加载
+
+        // 完成的先后与请求的先后无关，留下的始终是最后要求的那个
         [UnityTest]
         public IEnumerator Load_Twice_OnlyLastRemains([Values(false, true)] bool isLastDoneFirst)
         {
@@ -515,25 +636,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         [UnityTest]
         public IEnumerator Auto_WhileHidden_WaitsUntilStarted()
         {
-            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
-            Set(view, "uiGroups", new UIProgressBarView.FUiGroup[0]);
-            _config.uiProgressBarViewPrefab = view;
-            _config.uiActionProgressBarDefault = NewRect("Bar", _templates.transform).gameObject.AddComponent<UIActionProgressBar>();
-            _config.actionProgressBarConfigs = new[]
-            {
-                new ActionProgressBarConfig
-                {
-                    progressName = "exp", uiGroupName = "",
-                    actionPlayConfigs = new[]
-                    {
-                        new ActionPlayConfig
-                        {
-                            actionPlayerName = "fake", animActionPlayType = EAnimActionPlayType.Auto,
-                            animActionSelectType = EAnimActionSelectType.Order, progressValueRequired = 60f, progressValueConsumed = 50f,
-                        },
-                    },
-                },
-            };
+            UseAutoBars("exp");
             CreateManager();
             var player = CreatePlayer(Action("busy"), Action("auto"));
             yield return null;
@@ -553,7 +656,45 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(10f, value);
         }
 
+        // 前一条进度条自动播的动作在「开始」事件里结束了模拟器，同一帧里后面的进度条不能再播
+        [UnityTest]
+        public IEnumerator Auto_StoppedByFirstBar_SecondBarWaits()
+        {
+            UseAutoBars("first", "second");
+            CreateManager();
+            CreatePlayer(Action("auto"));
+            yield return null;
+            _manager.StartAnimSimulator();
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => _manager.StopAnimSimulator(false);
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                _manager.ModifyProgressBars("first", 60f);
+                _manager.ModifyProgressBars("second", 60f);
+                yield return Frames(3);
+            }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(1, _started.Count);
+        }
+
         #endregion
+
+        // 角色与管理器摆在同一个场景里时，谁先启用不一定。isByHost：外部已经手动登记过
+        [UnityTest]
+        public IEnumerator Register_PlayerEnabledBeforeManager([Values(false, true)] bool isByHost)
+        {
+            var template = NewRect("ActionList", _templates.transform);
+            _config.uiAnimActionListPrefab = template.gameObject.AddComponent<UIAnimActionList>();
+            Set(_config.uiAnimActionListPrefab, "rectTrans", template);
+            var player = CreatePlayer(Action("a"));
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            if (isByHost) _manager.RegisterAnimActionPlayer(player);
+            yield return null;
+            Assert.AreEqual(1, _manager.GetComponentsInChildren<UIAnimActionList>(true).Length);
+            _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Order);
+            Assert.IsNotNull(player.AnimActionCurrent);
+        }
 
         [UnityTest]
         public IEnumerator Unregister_SameName_KeepsTheOther()

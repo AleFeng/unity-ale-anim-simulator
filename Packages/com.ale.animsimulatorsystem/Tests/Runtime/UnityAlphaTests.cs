@@ -97,6 +97,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         {
             _animator.FadeAnimator(isFadeIn, renderer);
             yield return new WaitForSeconds(0.05f);
+            yield return null; // 补间在 LateUpdate 推进：卡顿的那一帧里协程先走，补间还没走完
         }
 
         private float Progress()

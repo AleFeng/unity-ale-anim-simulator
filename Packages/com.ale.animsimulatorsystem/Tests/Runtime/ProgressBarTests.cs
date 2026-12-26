@@ -363,6 +363,51 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect; }
         }
 
+        // 自动播出来的按压再也拿不回轨道（被循环动画盖住，或切换状态时被清掉），不能把后面的自动触发一直堵住
+        [UnityTest]
+        public IEnumerator Auto_PressLostTrack_IsNotBusy([Values(false, true)] bool isCleared)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var press = Action("press", EAnimActionOperationType.Press);
+            press.pressModeAnimPressSpeed = 1f;
+            var player = CreatePlayer(press, Action("auto"));
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 0);
+            yield return Frames(3);
+
+            if (isCleared) _animator.ClearAllAnim();
+            else _animator.PlayAnim(new AnimData("loop", player.AnimTrackDefault, true));
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "press", "auto" }, _started);
+        }
+
+        // 只是被会播完的动画盖一下，或还在等起播延时的，等它按到底
+        [UnityTest]
+        public IEnumerator Auto_PressBrieflyCoveredOrDelayed_StillBusy([Values(false, true)] bool isDelayed)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var press = Action("press", EAnimActionOperationType.Press);
+            press.pressModeAnimPressSpeed = 5f;
+            if (isDelayed) press.startDelayTime = 0.3f;
+            var player = CreatePlayer(press, Action("auto"));
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onTakeEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onTakeEffect;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return WaitUntil(() => _started.Count > 0);
+                if (!isDelayed) _animator.PlayAnim(new AnimData("once", player.AnimTrackDefault));
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return WaitUntil(() => _started.Count > 1);
+                Assert.AreEqual(1, effects - 1, "第二次起播时按压已经生效（另一次是点击动作自己的）");
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect; }
+        }
+
         // 触发的动作又给这条进度条加回同样多：只播一次，免得没完没了
         [UnityTest]
         public IEnumerator Auto_ActionRefillsBar_PlaysOnce()

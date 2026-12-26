@@ -733,6 +733,20 @@ namespace Ale.AnimSimulatorSystem
                && animDataListPlaying.Count > 0
                && animDataListPlaying[animDataListPlaying.Count - 1] == animData;
 
+        /// <summary>
+        /// 这条数据还会不会接着播：正在播、在等起播延时，或只是被会结束的动画盖着。
+        /// 已被清掉的、被循环动画盖住的不会。
+        /// </summary>
+        internal bool WillAnimContinue(AnimData animData)
+        {
+            if (animData == null) return false;
+            if (_animStartDelayHandleMap.ContainsKey(animData)) return true;
+            if (!_trackToAnimDataListPlayingMap.TryGetValue(animData.AnimTrack, out var animDataListPlaying)) return false;
+
+            int index = animDataListPlaying.LastIndexOf(animData);
+            return index >= 0 && animDataListPlaying.FindIndex(index + 1, x => x.isLoop) < 0;
+        }
+
         /// <summary>读取指定轨道上动画的播放进度（0~1）。</summary>
         public float GetAnimProgress(int trackIndex)
             => GetAnimProgressOnRenderer(ResolveTrackRenderer(trackIndex), trackIndex);

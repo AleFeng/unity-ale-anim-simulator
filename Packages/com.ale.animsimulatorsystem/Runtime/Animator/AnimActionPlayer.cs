@@ -460,6 +460,11 @@ namespace Ale.AnimSimulatorSystem
         }
 #endif
 
+        // 是否已向管理器登记
+        private bool _isRegistered;
+        // Start 是否已经跑过
+        private bool _isStarted;
+
         private void OnEnable()
         {
             // 注册到 动画模拟器管理器
@@ -467,8 +472,10 @@ namespace Ale.AnimSimulatorSystem
             if (manager)
             {
                 manager.RegisterAnimActionPlayer(this);
+                _isRegistered = true;
             }
-            else
+            // 与管理器摆在同一个场景里时，可能比它先启用，等 Start 再试一次
+            else if (_isStarted)
             {
                 // 管理器不会被自动创建：必须先在场景中存在 AnimSimulatorManager，本组件才能注册进去。
                 // 常规流程下角色是由管理器自己加载并实例化的，不会走到这里；
@@ -479,8 +486,15 @@ namespace Ale.AnimSimulatorSystem
             }
         }
 
+        private void Start()
+        {
+            _isStarted = true;
+            if (!_isRegistered) OnEnable();
+        }
+
         private void OnDisable()
         {
+            _isRegistered = false;
             // 先收尾再注销：本物体停用后协程不再走，动作会永远停在「播放中」；
             // 而完成回调里管理器还要按本播放器找它的动作列表。
             try { StopCurrentAnimAction(); }
@@ -1321,7 +1335,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 进度条要自动触发时，是否得再等等：还不能起播，或手上的动作没做完。
         /// <para>不会自己结束的不算没做完，否则永远等不到：循环的点击动作，以及不是玩家按下的拖拽、旋转、按压（没有人松手）。
-        /// 其中按压会自己按到底，生效之前仍算没做完。</para>
+        /// 其中按压会自己按到底，生效之前仍算没做完；轨道再也拿不回来的除外。</para>
         /// </summary>
         internal bool IsBusy
         {
@@ -1333,7 +1347,7 @@ namespace Ale.AnimSimulatorSystem
                 switch (_animActionCurrent.actionOperationType)
                 {
                     case EAnimActionOperationType.Click: return !_animActionCurrent.isLoop;
-                    case EAnimActionOperationType.Press: return _isStartedByPlayer || !_isTakeEffectRaised;
+                    case EAnimActionOperationType.Press: return _isStartedByPlayer || !_isTakeEffectRaised && animator && animator.WillAnimContinue(_animDataCurrent);
                     default:                             return _isStartedByPlayer;
                 }
             }

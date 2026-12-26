@@ -975,6 +975,8 @@ namespace Ale.AnimSimulatorSystem
         {
             // 注册 动画动作播放器
             if (!animActionPlayer) return false;
+            // 已经登记过：外部手动登记的，播放器自己随后还会再来一次
+            if (_animActionPlayerToUIListDic.ContainsKey(animActionPlayer)) return true;
             // 重名则 直接覆盖。之后也会分配对应的 列表UI
             if (_animActionPlayerRegisterDic.ContainsKey(animActionPlayer.ActionPlayerName))
                 AnimSimLog.Warn(this, $"动画动作播放器 名称 '{animActionPlayer.ActionPlayerName}' 重复注册，已覆盖旧的实例。");
@@ -1387,10 +1389,9 @@ namespace Ale.AnimSimulatorSystem
         // 驱动 动作进度条 的自动触发。没在运行时先等着，开始后补上
         private void Update()
         {
-            if (!_isAnimSimulatorStarted) return;
-
+            // 逐条都要看：前一条播出来的动作，外部事件里可能就把模拟器结束了
             foreach (var progressBar in _progressBarInstanceDic.Values)
-                if (progressBar is UIActionProgressBar actionProgressBar && actionProgressBar)
+                if (_isAnimSimulatorStarted && progressBar is UIActionProgressBar actionProgressBar && actionProgressBar)
                     actionProgressBar.TickAutoPlay(this);
         }
         
