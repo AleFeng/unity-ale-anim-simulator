@@ -4,6 +4,12 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.13.0] - 未发布
+
+### 新增
+
+- **运行时测试程序集** `Ale.AnimSimulatorSystem.Tests`（`Tests/Runtime/`），在 Test Runner 的 PlayMode 里运行：经验曲线、轨道序数、两个条件判定器、动画基类的播放栈与动作播放器。带一个不依赖 Spine / Cubism 的假后端，不进玩家的包。
+
 ## [2.12.0] - 2026-12-26
 
 **角色动画可以整体变速。**
