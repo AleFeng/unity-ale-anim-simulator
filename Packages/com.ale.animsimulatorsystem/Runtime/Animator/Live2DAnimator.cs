@@ -587,8 +587,8 @@ namespace Ale.AnimSimulatorSystem
             // 栈里还压着上一条：恢复播放它（循环）
             if (resumeAnimData != null)
             {
-                // 反向的走不了下面的原生通道，从头起播
-                if (resumeAnimData.isReverse && PlayAnimOnRenderer(rendererParam, resumeAnimData, trackIndex)) return;
+                // 反向与由玩家驱动进度的走不了下面的原生通道，从头起播
+                if ((resumeAnimData.isReverse || resumeAnimData.isProgressDriven) && PlayAnimOnRenderer(rendererParam, resumeAnimData, trackIndex)) return;
 
                 var clip = FindClip(resumeAnimData.ResolveAnimName());
                 if (clip && live2DMotionController)
@@ -612,7 +612,13 @@ namespace Ale.AnimSimulatorSystem
                 // clip 查不到 / 控制器缺失：落到下面的无恢复兜底，至少把当前这条淡干净
             }
 
-            if (state.isScrub) return; // 已在上面停掉，别再补一刀
+            if (state.isScrub)
+            {
+                // 已在上面停掉，别再补一刀。层空了，权重要归零：盖过它的原生动作会留下满权重，空层满权重会压住基准层
+                KillLayerWeightTween(state.layerIndex);
+                if (GetLayerWeight(state.layerIndex) > 0f) SetLayerWeightImmediate(state.layerIndex, 0f);
+                return;
+            }
 
             // 无恢复：层权重淡到 0 露出下层，淡完再抽剪辑
             if (state.layerIndex > 0 && live2DMotionController)

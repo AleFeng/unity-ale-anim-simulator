@@ -171,11 +171,11 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 实际生效的玩家相机：<see cref="playerCamera"/> 优先，为空时回退 <see cref="Camera.main"/>。
         ///
-        /// <para><b>射线检测与动作列表 UI 的定位必须共用这一个来源。</b>此前 UI 那侧是由
+        /// <para><b>射线检测、动作列表 UI 的定位与旋转操作的角度换算必须共用这一个来源。</b>此前 UI 那侧是由
         /// <c>UIUtility</c> 内部自己去猜 <c>Camera.main</c> 的，两侧一旦取到不同的相机（分屏、
         /// 多相机、或本字段指了另一台），提示圈就会飘到射线打不到的位置——看着能点，点下去没反应。</para>
         /// </summary>
-        private Camera PlayerCamera => playerCamera ? playerCamera : Camera.main;
+        internal Camera PlayerCamera => playerCamera ? playerCamera : Camera.main;
 
         private bool _isAnimSimulatorStarted; // 动画模拟器 是否已开始
         

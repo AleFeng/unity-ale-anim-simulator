@@ -463,8 +463,9 @@ namespace Ale.AnimSimulatorSystem
 
             // 恢复的是一条新的播放：混合权重是<b>槽位</b>上的持久设置，不会自己继承，
             // 须按被恢复那条自己的配置重设（Spine 侧对 TrackEntry 有完全相同的处理）。
+            // 由玩家驱动进度的不循环，否则停在末尾时会绕回开头。
             PlayClipOnTrack(animator, trackIndex, clip,
-                true, resumeAnimData.isReverse,
+                !resumeAnimData.isProgressDriven, resumeAnimData.isReverse,
                 Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)), resumeAnimData.BlendWeight);
         }
 

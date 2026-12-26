@@ -95,6 +95,8 @@ namespace Ale.AnimSimulatorSystem
 
         // 进度由玩家驱动（拖拽 / 旋转 / 按压）：速度 0 是有意的，不告警。运行时标记，不序列化。
         internal bool isProgressDriven;
+        // 上面这类动画被别的动画盖住时的进度，恢复时放回原处。运行时数据，不序列化。
+        internal float progressCovered;
 
         /// <summary>
         /// 解析实际要播放的动画名。未填写 <see cref="animName"/> 时返回 <c>null</c>。

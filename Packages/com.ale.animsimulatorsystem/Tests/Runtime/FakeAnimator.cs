@@ -76,7 +76,7 @@ namespace Ale.AnimSimulatorSystem.Tests
                 return false;
             }
             Log.Add($"Play:{rendererParam.name}:{trackIndex}:{animData.animName}");
-            _progress[(rendererParam, trackIndex)] = 0f;
+            _progress[(rendererParam, trackIndex)] = animData.isReverse ? 1f : 0f; // 与三个后端一致：反向从结尾起
             return true;
         }
 
@@ -85,7 +85,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             if (resumeAnimData != null)
             {
                 Log.Add($"Resume:{rendererParam.name}:{trackIndex}:{resumeAnimData.animName}");
-                _progress[(rendererParam, trackIndex)] = 0f;
+                _progress[(rendererParam, trackIndex)] = resumeAnimData.isReverse ? 1f : 0f;
                 return;
             }
             Log.Add($"Stop:{rendererParam.name}:{trackIndex}");

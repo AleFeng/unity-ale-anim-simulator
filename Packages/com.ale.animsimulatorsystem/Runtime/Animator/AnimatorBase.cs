@@ -726,6 +726,13 @@ namespace Ale.AnimSimulatorSystem
             return DefaultRenderer;
         }
 
+        /// <summary>这条数据是不是所在轨道上正在播的那条。被别的动画盖住、还在等起播延时、已经停掉的都不是。</summary>
+        internal bool IsAnimCurrent(AnimData animData)
+            => animData != null
+               && _trackToAnimDataListPlayingMap.TryGetValue(animData.AnimTrack, out var animDataListPlaying)
+               && animDataListPlaying.Count > 0
+               && animDataListPlaying[animDataListPlaying.Count - 1] == animData;
+
         /// <summary>读取指定轨道上动画的播放进度（0~1）。</summary>
         public float GetAnimProgress(int trackIndex)
             => GetAnimProgressOnRenderer(ResolveTrackRenderer(trackIndex), trackIndex);
@@ -849,6 +856,13 @@ namespace Ale.AnimSimulatorSystem
 
             WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
 
+            // 盖住由玩家驱动进度的动画时，先记下它的位置：各后端恢复时都从头起播
+            if (animDataListPlaying.Count > 0)
+            {
+                var animDataCovered = animDataListPlaying[animDataListPlaying.Count - 1];
+                if (animDataCovered.isProgressDriven) animDataCovered.progressCovered = GetAnimProgress(trackIndex);
+            }
+
             // 交给后端播放
             if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false;
 
@@ -907,7 +921,9 @@ namespace Ale.AnimSimulatorSystem
             if (index > 0)
             {
                 // 被移除的是栈顶，且栈里还压着别的动画：恢复播放上一条
-                StopAnimOnRenderer(rendererComp, trackIndex, animDataListPlaying[index - 1]);
+                var animDataResume = animDataListPlaying[index - 1];
+                StopAnimOnRenderer(rendererComp, trackIndex, animDataResume);
+                if (animDataResume.isProgressDriven) SetAnimProgress(trackIndex, animDataResume.progressCovered);
                 _trackToPlayToken[trackIndex] = ++_playTokenNext;
             }
             else

@@ -805,7 +805,9 @@ namespace Ale.AnimSimulatorSystem
             }
             
             // 使用摄像机 将 世界空间向量 转换到 屏幕空间 再计算角度
-            Camera cam = Camera.main; // 优先使用主摄像机
+            // 与点击射线用同一台相机
+            var manager = AnimSimulatorManager.Instance;
+            Camera cam = manager ? manager.PlayerCamera : Camera.main;
             if (cam == null) cam = Camera.current;
             // 检查 摄像机有效性
             if (cam == null)
@@ -852,8 +854,6 @@ namespace Ale.AnimSimulatorSystem
         #endregion
         
         #region 播放动画-按压模式
-        // 是否正在播放 按压模式动画
-        private bool _isPressModeAnimPlaying;
         // 协程 按压模式：按下
         private Coroutine _pressModeAnimPressCor;
         // 协程 按压模式：松开
@@ -865,20 +865,8 @@ namespace Ale.AnimSimulatorSystem
         /// <returns>主动画是否播成</returns>
         private bool SetAnimPressMode()
         {
-            // 播放新动画之前，获取 当前动画进度。
-            float progressStart = GetAnimProgress();
-            
             // 设置为 动画-进度控制模式。等待 光标按压 控制 动画播放进度
-            if (!SetAnimProgressMode()) return false;
-            
-            // 检查 是否已经处于 按压模式 动画播放中
-            if (_isPressModeAnimPlaying)
-                // 重设 之前的动画进度。
-                SetAnimProgress(progressStart);
-            else
-                // 标记为 正在播放 按压模式动画
-                _isPressModeAnimPlaying = true;
-            return true;
+            return SetAnimProgressMode();
         }
         
         /// <summary>
@@ -911,13 +899,23 @@ namespace Ale.AnimSimulatorSystem
         /// <returns></returns>
         private IEnumerator CorPressModeAnimPress()
         {
-            float progress = GetAnimProgress();
+            float progress = _animProgressDampingCurrent;
             // 如果反转，则进度也反转
             progress = _animActionCurrent.isReverse ? (1f - progress) : progress;
             
+            // 先让一帧：加进度的回调里可能停掉动作，要等句柄登记好了才停得掉本协程
+            yield return null;
+
             // 从当前进度开始，逐渐增加到 1
             while (progress < 1f)
             {
+                // 轨道还不归本动作时停在原处等：在等起播延时，或被别的动画盖住了
+                if (!IsDrivingAnim())
+                {
+                    yield return null;
+                    continue;
+                }
+
                 // 增加进度，速度由 pressModeAnimPressSpeed 控制（单位：进度/秒）
                 progress += _animActionCurrent.pressModeAnimPressSpeed * Time.deltaTime;
                 progress = Mathf.Clamp01(progress);
@@ -936,18 +934,29 @@ namespace Ale.AnimSimulatorSystem
         /// <returns></returns>
         private IEnumerator CorPressModeAnimRelease()
         {
-            float progress = GetAnimProgress();
+            float progress = _animProgressDampingCurrent;
             // 如果反转，则进度也反转
             progress = _animActionCurrent.isReverse ? (1f - progress) : progress;
             
-            // 从当前进度开始，逐渐下降到 0
+            // 先让一帧，理由同按下协程
+            yield return null;
+
+            // 从当前进度开始，逐渐下降到 0。被别的动画盖住时也照常走完，否则动作会一直结束不了
             while (progress > 0f)
             {
                 // 下降进度，速度由 pressModeAnimReleaseSpeed 控制（单位：进度/秒）
                 progress -= _animActionCurrent.pressModeAnimReleaseSpeed * Time.deltaTime;
                 progress = Mathf.Clamp01(progress);
                 // 直接应用进度（不阻尼，立即反映）
-                SetAnimProgress(progress, false, _animActionCurrent.isReverse);
+                if (IsDrivingAnim())
+                    SetAnimProgress(progress, false, _animActionCurrent.isReverse);
+                else if (animator)
+                {
+                    // 被盖住：不计进度，只挪位置，恢复时直接落在该在的地方
+                    _animProgressDampingCurrent = _animActionCurrent.isReverse ? 1f - progress : progress;
+                    _animDataCurrent.progressCovered = _animProgressDampingCurrent;
+                    SetLinkedAnimsProgress(_animProgressDampingCurrent);
+                }
 
                 yield return null;
             }
@@ -958,8 +967,6 @@ namespace Ale.AnimSimulatorSystem
             // 先摘掉自己的句柄再收尾：StopAnimActionImmediate 现在会停掉本播放器全部在途协程，
             // 句柄还挂着的话那就是「协程停自己」——能跑通只是因为后面恰好没有 yield 了，太脆。
             _pressModeAnimReleaseCor = null;
-            // 标记为 未在播放 按压模式动画
-            _isPressModeAnimPlaying = false;
             // 立即停止 当前动画动作
             StopAnimActionImmediate();
         }
@@ -972,7 +979,7 @@ namespace Ale.AnimSimulatorSystem
         private float _animProgressDampingStart;
         // 拖拽阻尼 目标进度值
         private float _animProgressDampingTarget;
-        // 拖拽阻尼 当前进度值
+        // 拖拽阻尼 当前进度值：本动作自己写到了哪里。不从轨道上读，那里可能是别的动画
         private float _animProgressDampingCurrent;
 
         // 是否为 循环进度模式（头尾相连）
@@ -992,6 +999,8 @@ namespace Ale.AnimSimulatorSystem
             _animDataCurrent.isLoop = false;
             _animDataCurrent.speed = 0f;
             _animDataCurrent.isProgressDriven = true;
+            // 反向的从结尾起。目标值一并复位，免得留着上一个动作的
+            _animProgressDampingCurrent = _animProgressDampingTarget = _animDataCurrent.isReverse ? 1f : 0f;
             // 播放动画
             if (!animator.PlayAnim(_animDataCurrent)) return false;
             // 联动动画同样交给玩家驱动进度
@@ -1005,15 +1014,21 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
 
-        /// <summary>把同一个进度写入全部联动动画的轨道。</summary>
+        /// <summary>当前动作的主动画此刻是否归玩家驱动。被盖住或还没起播时，轨道上是别的动画，不能写也不能计进度。</summary>
+        private bool IsDrivingAnim() => animator && animator.IsAnimCurrent(_animDataCurrent);
+
+        /// <summary>把同一个进度写入全部联动动画的轨道。被别的动画盖住的只记下位置，恢复时用。</summary>
         private void SetLinkedAnimsProgress(float progress)
         {
             foreach (var linkedData in _linkedAnimDatasCurrent)
-                animator.SetAnimProgress(linkedData.AnimTrack, progress);
+            {
+                linkedData.progressCovered = progress;
+                if (animator.IsAnimCurrent(linkedData)) animator.SetAnimProgress(linkedData.AnimTrack, progress);
+            }
         }
 
         /// <summary>
-        /// 设置 动画进度值
+        /// 设置 动画进度值。轨道此刻不归本动作时什么也不做，见 <see cref="IsDrivingAnim"/>。
         /// </summary>
         /// <param name="progress">进度值</param>
         /// <param name="isProgressLoop">进度循环模式，头尾相接地进度值变化。例如，从0.9到0.1，会从 0.9 → 1.0 → 0.0 →0.1 就近变化</param>
@@ -1021,10 +1036,10 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="dampingTime">阻尼的持续时间。时间越长，动画变化越缓慢。</param>
         private void SetAnimProgress(float progress, bool isProgressLoop = false, bool isReverse = false, float dampingTime = 0f)
         {
+            if (!IsDrivingAnim()) return;
+
             // 记录 开始进度值
-            _animProgressDampingStart = GetAnimProgress();
-            // 记录 当前进度值
-            _animProgressDampingCurrent = _animProgressDampingStart;
+            _animProgressDampingStart = _animProgressDampingCurrent;
             // 记录 目标进度值
             _animProgressDampingTarget = Mathf.Clamp01(progress);
             // 是否 反转进度映射
@@ -1050,12 +1065,9 @@ namespace Ale.AnimSimulatorSystem
             {
                 // 无阻尼时间，直接设置进度，但遵守最小帧阈值，避免小幅更新导致抖动
                 _animProgressDampingCurrent = _animProgressDampingTarget; // 直接设置为目标进度值
-                // 直接设置 动画进度值。轨道为空时 SetAnimProgress 返回 false 而非空引用。
-                if (animator)
-                {
-                    animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
-                    SetLinkedAnimsProgress(_animProgressDampingTarget);
-                }
+                // 直接设置 动画进度值
+                animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
+                SetLinkedAnimsProgress(_animProgressDampingTarget);
                 // 修改 进度条的值。循环模式用环绕增量，直接相减会在绕回起点时多算一整份。
                 ModifyProgressBarsValue(_animProgressIsLoop
                     ? _animProgressDampingDeltaLoop
@@ -1063,13 +1075,6 @@ namespace Ale.AnimSimulatorSystem
                 CheckProgressTakeEffect(_animProgressDampingTarget);
             }
         }
-
-        /// <summary>
-        /// 获取 动画的进度值。
-        /// </summary>
-        /// <returns>进度值 [0.0, 1.0]</returns>
-        private float GetAnimProgress()
-            => animator ? animator.GetAnimProgress(GetCurrentAnimActionTrackIndex()) : 0f;
 
         /// <summary>
         /// 启动 拖拽阻尼：动画进度值 平滑变化到目标值。
@@ -1085,12 +1090,8 @@ namespace Ale.AnimSimulatorSystem
             _animProgressDampingHandle.Kill();
             _animProgressDampingHandle = default;
 
-            if (!animator) return;
-
-            // 记下发起时的轨道与播放令牌，逐帧比对，轨道被别的播放顶替时不再写入
             int trackIndex = GetCurrentAnimActionTrackIndex();
-            int playToken = animator.GetAnimPlayToken(trackIndex);
-            if (playToken == 0) return;
+            var animData = _animDataCurrent;
 
             // 快照本次的插值参数，避免回调里读到后续调用改写过的字段
             float progressStart = _animProgressDampingStart;
@@ -1107,10 +1108,8 @@ namespace Ale.AnimSimulatorSystem
                 0f, 1f, dampingTime,
                 t =>
                 {
-                    // 检查 当前轨道 未被替换。
-                    // 用令牌比对而非持有后端播放句柄做引用比较：后端句柄普遍有对象池复用，
-                    // 回收再分配后引用比较会假阳性，会继续去写一条早已不属于它的轨道。
-                    if (!animator || animator.GetAnimPlayToken(trackIndex) != playToken) return;
+                    // 途中可能被别的动画盖住。也可能换了动作：补间到头那一帧会回调两次，第一次里停掉它也挡不住第二次
+                    if (_animDataCurrent != animData || !IsDrivingAnim()) return;
 
                     float progressNew;
                     // 循环模式：沿最短环绕路径插值，然后规整到 [0,1]
@@ -1130,19 +1129,21 @@ namespace Ale.AnimSimulatorSystem
                     // 设置 动画进度值
                     animator.SetAnimProgress(trackIndex, progressNew);
                     SetLinkedAnimsProgress(progressNew);
+                    // 更新 当前进度值。先记后加：加进度的回调里可能换了动作，之后再写会盖掉新动作的起点
+                    float progressPrev = _animProgressDampingCurrent;
+                    _animProgressDampingCurrent = progressNew;
                     // 修改 进度条的值
                     if (isProgressLoop)
                     {
                         // 进度绕回起点时，规整后的两个进度相减约为 ±1，会多算一整份。改用这一帧沿环绕路径走过的量。
-                        ModifyProgressBarsValue(deltaLoop * (t - tPrev));
+                        float tDelta = t - tPrev;
                         tPrev = t;
+                        ModifyProgressBarsValue(deltaLoop * tDelta);
                     }
                     else
                     {
-                        ModifyProgressBarsValue(progressNew - _animProgressDampingCurrent);
+                        ModifyProgressBarsValue(progressNew - progressPrev);
                     }
-                    // 更新 当前进度值
-                    _animProgressDampingCurrent = progressNew;
                     CheckProgressTakeEffect(progressNew);
                 },
                 EToolkitEase.Linear, unscaled: false,
@@ -1587,7 +1588,7 @@ namespace Ale.AnimSimulatorSystem
         private void ClearCorDelayStopAnimAction() => KillCor(ref _delayStopAnimActionCor);
 
         /// <summary>
-        /// 停止本播放器全部在途的协程与补间，并复位按压模式标记。
+        /// 停止本播放器全部在途的协程与补间。
         ///
         /// <para>按压 / 松开 / 阻尼 / 循环完成 这几类都会逐帧解引用 <see cref="_animActionCurrent"/>
         /// 或 <see cref="_animDataCurrent"/>，所以必须在清空这两个字段之前先把它们停掉。</para>
@@ -1602,10 +1603,6 @@ namespace Ale.AnimSimulatorSystem
             // 阻尼已改用 ToolkitTween，不再是协程
             _animProgressDampingHandle.Kill();
             _animProgressDampingHandle = default;
-
-            // 按压被中途打断（例如按着不放时切到另一个动作）后，这个标记必须跟着复位，
-            // 否则下次进入按压模式会误判为「已在按压中」而去恢复上一次的旧进度。
-            _isPressModeAnimPlaying = false;
         }
 
         /// <summary>

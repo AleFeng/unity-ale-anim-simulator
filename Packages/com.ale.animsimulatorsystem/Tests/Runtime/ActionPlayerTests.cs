@@ -401,5 +401,306 @@ namespace Ale.AnimSimulatorSystem.Tests
                 CollectionAssert.AreEqual(new[] { $"Play:body:{track}:pose", $"Stop:body:{track}" }, _animator.Calls);
             }
         }
+
+        #region 由玩家驱动进度的动作
+
+        // 建一条带进度条的动作：走满一遍加 10
+        private static AnimAction DrivenAction(EAnimActionOperationType type, bool isReverse = false)
+        {
+            var action = Action("driven", type);
+            action.isReverse = isReverse;
+            action.pressModeAnimPressSpeed = 2f;
+            action.pressModeAnimReleaseSpeed = 2f;
+            action.pressModeAnimActionStopDelay = 0f;
+            action.progressBarConfigs = new[]
+                { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 10f } };
+            return action;
+        }
+
+        // 等到条件成立，最多等 5 秒
+        private static IEnumerator WaitUntil(Func<bool> condition)
+        {
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (!condition() && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsTrue(condition(), "等待超时");
+        }
+
+        // 在轨道上播一条别的动画，进度停在 0.3
+        private AnimData PlayOther(int track, bool isLoop)
+        {
+            var other = new AnimData("other", track, isLoop);
+            Assert.IsTrue(_animator.PlayAnim(other));
+            Assert.IsTrue(_animator.SetAnimProgress(track, 0.3f));
+            return other;
+        }
+
+        [UnityTest]
+        public IEnumerator Press_TrackTaken_PausesThenContinues([Values(false, true)] bool isReverse)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            _animator.Duration = 60f; // 占用轨道的那条由测试自己停，不靠时长
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(EAnimActionOperationType.Press, isReverse);
+            action.pressModeAnimPressSpeed = 1f;
+            const int linkedTrack = (int)EAnimTrack.Body * 10;
+            action.linkedAnims = new[] { new AnimAction.LinkedAnim { animName = "linked", animTrack = EAnimTrack.Body } };
+            player.SetSelectedAnimAction(action);
+            Func<int, float> progressOf = t => isReverse ? 1f - _animator.GetAnimProgress(t) : _animator.GetAnimProgress(t);
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                yield return WaitUntil(() => progressOf(track) > 0.3f);
+
+                // 按到一半，主动画与联动动画的轨道都被别的单次动画盖住
+                float progressHeld = progressOf(track), barHeld = bar.ProgressValueCurrent;
+                Assert.Less(progressHeld, 0.9f);
+                var otherLinked = PlayOther(linkedTrack, false);
+                var other = PlayOther(track, false);
+                float timeEnd = Time.time + 0.2f;
+                while (Time.time < timeEnd)
+                {
+                    yield return null;
+                    Assert.AreEqual(0.3f, _animator.GetAnimProgress(track));
+                    Assert.AreEqual(0.3f, _animator.GetAnimProgress(linkedTrack));
+                    Assert.AreEqual(barHeld, bar.ProgressValueCurrent);
+                }
+
+                // 停掉后当场就在原来的位置，再接着涨到头
+                _animator.StopAnim(other);
+                Assert.AreEqual(progressHeld, progressOf(track), 1e-4f);
+                yield return WaitUntil(() => progressOf(track) >= 1f);
+                Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f);
+                Assert.AreEqual(1, effects);
+                // 联动动画这时才让出来，直接落在主动画的位置
+                Assert.AreEqual(0.3f, _animator.GetAnimProgress(linkedTrack));
+                _animator.StopAnim(otherLinked);
+                Assert.AreEqual(1f, progressOf(linkedTrack), 1e-4f);
+
+                // 按到底不松手时再被盖一次，恢复后仍停在底
+                other = PlayOther(track, false);
+                yield return null;
+                _animator.StopAnim(other);
+                Assert.AreEqual(1f, progressOf(track), 1e-4f);
+                yield return null;
+                Assert.AreEqual(1f, progressOf(track), 1e-4f);
+                Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= onEffect;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PressRelease_TrackTaken_OtherUntouched_StillCompletes()
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            player.SetSelectedAnimAction(DrivenAction(EAnimActionOperationType.Press));
+            int completed = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completed++));
+            yield return WaitUntil(() => _animator.GetAnimProgress(track) >= 1f);
+
+            player.OnLeftClickUp(Vector3.zero);
+            yield return WaitUntil(() => _animator.GetAnimProgress(track) < 0.8f);
+            float barHeld = bar.ProgressValueCurrent;
+            PlayOther(track, true);
+            _animator.Log.Clear();
+            yield return WaitUntil(() => completed > 0);
+
+            Assert.AreEqual(1, completed);
+            Assert.AreEqual(0.3f, _animator.GetAnimProgress(track));
+            Assert.AreEqual(barHeld, bar.ProgressValueCurrent);
+            CollectionAssert.IsEmpty(_animator.Calls); // 收尾时没有动到盖在上面的那条
+        }
+
+        [UnityTest]
+        public IEnumerator PressRelease_TrackGivenBack_ContinuesWithoutJump()
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            _animator.Duration = 60f;
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(EAnimActionOperationType.Press);
+            action.pressModeAnimReleaseSpeed = 0.5f;
+            player.SetSelectedAnimAction(action);
+            int completed = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completed++));
+            yield return WaitUntil(() => _animator.GetAnimProgress(track) >= 1f);
+
+            player.OnLeftClickUp(Vector3.zero);
+            yield return null;
+            float barHeld = bar.ProgressValueCurrent;
+            var other = PlayOther(track, false);
+            yield return new WaitForSeconds(0.3f);
+            _animator.StopAnim(other);
+
+            // 被盖住时回退照走：恢复后就在该在的位置，那一段不计进度
+            float progress = _animator.GetAnimProgress(track);
+            Assert.Less(progress, 0.9f);
+            yield return WaitUntil(() => completed > 0);
+            Assert.AreEqual(barHeld + progress * 10f, bar.ProgressValueCurrent, 0.01f);
+        }
+
+        // 加进度的回调里停掉或换掉本动作：旧动作剩下的写入不能落到新动作上，也不能报错
+        [UnityTest]
+        public IEnumerator ProgressCallback_ReplacesOrStops_OldOneWritesNoMore(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(false, true)] bool isReplace)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            _animator.Duration = 60f;
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(type);
+            action.dampingTime = 0.05f;
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+
+            // 拖拽在阻尼的最后一拍触发，按压在松手后第一次加进度时触发
+            float threshold = type == EAnimActionOperationType.Drag ? 9.999f : 10.001f;
+            int fired = 0;
+            Action onChanged = () =>
+            {
+                if (fired > 0 || bar.ProgressValueCurrent < threshold) return;
+                fired++;
+                player.SetSelectedAnimAction(Action("next"));
+                if (isReplace) Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                else player.StopCurrentAnimAction();
+            };
+            AnimSimulatorManager.OnConditionInputsChanged += onChanged;
+            try
+            {
+                if (type == EAnimActionOperationType.Drag) player.OnDragMoveWS(Vector3.up, Vector3.zero);
+                else
+                {
+                    yield return WaitUntil(() => _animator.GetAnimProgress(track) >= 1f);
+                    player.OnLeftClickUp(Vector3.zero);
+                }
+                yield return WaitUntil(() => fired > 0);
+                StartRecordLog();
+                float barHeld = bar.ProgressValueCurrent;
+                Assert.AreEqual(0f, _animator.GetAnimProgress(track));
+                for (int i = 0; i < 5; i++) yield return null;
+
+                Assert.AreEqual(0f, _animator.GetAnimProgress(track));
+                Assert.AreEqual(barHeld, bar.ProgressValueCurrent);
+                Assert.AreEqual(isReplace ? "next" : null, player.AnimActionCurrent?.animName);
+                CollectionAssert.IsEmpty(_logs);
+            }
+            finally
+            {
+                AnimSimulatorManager.OnConditionInputsChanged -= onChanged;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Driven_StartDelay_NothingWrittenUntilPlayed(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(0f, 0.05f)] float dampingTime)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            PlayOther(track, true);
+            var action = DrivenAction(type);
+            action.startDelayTime = 0.5f;
+            action.dampingTime = dampingTime;
+            player.SetSelectedAnimAction(action);
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                _animator.Log.Clear();
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                bool isUp = false;
+                while (_animator.Calls.Count == 0)
+                {
+                    // 来回拖到头
+                    player.OnDragMoveWS((isUp = !isUp) ? Vector3.up * 5f : Vector3.down * 5f, Vector3.zero);
+                    Assert.AreEqual(0.3f, _animator.GetAnimProgress(track));
+                    Assert.AreEqual(0f, bar.ProgressValueCurrent);
+                    Assert.AreEqual(0, effects);
+                    yield return null;
+                }
+
+                // 起播之后照常
+                player.OnDragMoveWS(Vector3.up * 5f, Vector3.zero);
+                yield return WaitUntil(() => _animator.GetAnimProgress(track) >= 1f);
+                Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f);
+                Assert.AreEqual(1, effects);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= onEffect;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Drag_TrackTaken_OtherUntouched([Values(0f, 0.2f)] float dampingTime)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(EAnimActionOperationType.Drag);
+            action.dampingTime = dampingTime;
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            player.OnDragMoveWS(Vector3.up * 0.5f, Vector3.zero);
+            yield return null;
+
+            float barHeld = bar.ProgressValueCurrent;
+            var other = PlayOther(track, true);
+            for (int i = 0; i < 5; i++)
+            {
+                player.OnDragMoveWS(Vector3.up * (0.1f + i * 0.2f), Vector3.zero);
+                yield return null;
+                Assert.AreEqual(0.3f, _animator.GetAnimProgress(track));
+                Assert.AreEqual(barHeld, bar.ProgressValueCurrent);
+            }
+
+            _animator.StopAnim(other);
+            player.OnDragMoveWS(Vector3.up, Vector3.zero);
+            yield return WaitUntil(() => _animator.GetAnimProgress(track) >= 1f);
+            Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f);
+        }
+
+        [Test]
+        public void Rotate_UsesManagerCamera()
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            // 只指定在管理器上、没打 MainCamera 标签的相机
+            var camera = new GameObject("PlayerCamera").AddComponent<Camera>();
+            camera.transform.SetParent(_manager.transform);
+            camera.transform.position = new Vector3(0f, 0f, -10f);
+            typeof(AnimSimulatorManager).GetField("playerCamera", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_manager.GetComponent<AnimSimulatorManager>(), camera);
+
+            var action = DrivenAction(EAnimActionOperationType.Rotate);
+            action.rotateModeAngleRangeMax = 360f;
+            action.dampingTime = 0f;
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            player.OnDragMoveWS(Vector3.right, Vector3.zero); // 从正上方顺时针转 90 度
+
+            Assert.AreEqual(0.25f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.001f);
+            Assert.AreEqual(2.5f, bar.ProgressValueCurrent, 0.01f);
+        }
+
+        #endregion
     }
 }
