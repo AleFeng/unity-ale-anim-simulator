@@ -90,7 +90,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>清除指定渲染器上的全部动画并复位到初始姿势。</summary>
         protected virtual void ClearRendererAnim(Component rendererParam) { }
 
-        /// <summary>取某条动画的时长（秒，不含速度倍率）。取不到返回 0。</summary>
+        /// <summary>取某条动画的时长（秒，不含速度倍率）。动画不存在返回负数，单帧姿势或暂时取不到返回 0。</summary>
         protected virtual float GetAnimDuration(Component rendererParam, string animName) => 0f;
 
         /// <summary>读取渲染器的整体透明度（0~1）。</summary>
@@ -738,26 +738,45 @@ namespace Ale.AnimSimulatorSystem
         /// 播放动画（默认渲染器）。
         /// </summary>
         /// <param name="animData">动画数据</param>
-        /// <param name="onOncePlayComplete">单次播放 完成的回调。（循环播放时 不会被调用）</param>
-        public void PlayAnim(AnimData animData, Action<AnimData> onOncePlayComplete = null)
+        /// <param name="onOncePlayComplete">单次播放 完成的回调。（循环播放时 不会被调用）
+        /// 时长为 0 的单帧姿势起播后随即回调，并留在轨道上，由调用方决定何时停。</param>
+        /// <returns>是否播成。配了起播延时的，动画存在并已排期即为 true。</returns>
+        public bool PlayAnim(AnimData animData, Action<AnimData> onOncePlayComplete = null)
             => PlayAnim(DefaultRenderer, animData, onOncePlayComplete);
+
+        /// <summary>动画是否存在，不存在时警告一条。供起播之前先确认，免得停掉了旧动画才发现新的播不出来。</summary>
+        internal bool CheckAnimExists(string animName) => CheckAnimExists(DefaultRenderer, animName);
+
+        private bool CheckAnimExists(Component rendererParam, string animName)
+        {
+            if (!string.IsNullOrEmpty(animName) && GetAnimDuration(rendererParam, animName) >= 0f) return true;
+
+            AnimSimLog.Warn(this, $"不存在动画 '{animName}'，播放失败。请核对名称；Live2D 与 Unity 后端还要在 Inspector 的查找表中登记。" +
+                                  $"GameObject={gameObject.name}");
+            return false;
+        }
 
         /// <summary>
         /// 播放动画（指定渲染器）。<paramref name="animData"/> 配置了起播延时的会先挂起。
         /// </summary>
-        public void PlayAnim(Component rendererParam, AnimData animData, Action<AnimData> onOncePlayComplete = null)
+        /// <returns>是否播成。配了起播延时的，动画存在并已排期即为 true。</returns>
+        public bool PlayAnim(Component rendererParam, AnimData animData, Action<AnimData> onOncePlayComplete = null)
         {
-            if (animData == null) return;
+            if (animData == null) return false;
             if (!rendererParam) rendererParam = DefaultRenderer;
             if (!rendererParam)
             {
                 AnimSimLog.Warn(this, $"渲染器为空，播放动画失败，GameObject={gameObject.name}");
-                return;
+                return false;
             }
 
             if (animData.startDelayTime > 0f)
             {
-                if (_animStartDelayHandleMap.ContainsKey(animData)) return;
+                if (_animStartDelayHandleMap.ContainsKey(animData)) return true;
+
+                // 排期前先确认动画存在，否则要等延时走完才知道播不出来
+                if (!CheckAnimExists(rendererParam, animData.ResolveAnimName())) return false;
+
                 // owner 传 this：本组件被销毁后延时自动作废，不会再对已失效的渲染器下发播放。
                 var delayHandle = AtPlaybackRate(ToolkitTween.DelayedCall(animData.startDelayTime, () =>
                 {
@@ -767,10 +786,10 @@ namespace Ale.AnimSimulatorSystem
                 // 仅登记真正在途的延时。句柄无效时不登记，
                 // 否则这条记录会永久卡住该动画数据——上面的 ContainsKey 会让后续播放一律提前返回。
                 if (delayHandle.IsActive) _animStartDelayHandleMap.Add(animData, delayHandle);
-                return;
+                return true;
             }
 
-            PlayAnimImmediate(rendererParam, animData, onOncePlayComplete);
+            return PlayAnimImmediate(rendererParam, animData, onOncePlayComplete);
         }
 
         // 速度为 0 的告警只出一次。同一个角色上多条动作都配错时，刷满控制台反而盖住别的信息。
@@ -804,15 +823,15 @@ namespace Ale.AnimSimulatorSystem
         }
 
         /// <summary>立刻播放动画（不走起播延时）。</summary>
-        private void PlayAnimImmediate(Component rendererParam, AnimData animData, Action<AnimData> onOncePlayComplete = null)
+        private bool PlayAnimImmediate(Component rendererParam, AnimData animData, Action<AnimData> onOncePlayComplete = null)
         {
-            if (!rendererParam || animData == null) return;
+            if (!rendererParam || animData == null) return false;
 
             string animName = animData.ResolveAnimName();
             if (string.IsNullOrEmpty(animName))
             {
                 AnimSimLog.Warn(this, $"动画名为空，播放失败，GameObject={gameObject.name}");
-                return;
+                return false;
             }
 
             WarnIfSpeedZero(animData, animName);
@@ -826,12 +845,12 @@ namespace Ale.AnimSimulatorSystem
             }
             // 检查，是否 已经在播放 该动画数据。
             // 引用地址作为唯一标识：外部调用接口时一般会 new 一份新数据，引用地址是唯一的。
-            if (animDataListPlaying.Contains(animData)) return;
+            if (animDataListPlaying.Contains(animData)) return true;
 
             WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
 
             // 交给后端播放
-            if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return;
+            if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false;
 
             // 记录 新动画 与 轨道归属、并推进播放令牌
             animDataListPlaying.Add(animData);
@@ -841,6 +860,7 @@ namespace Ale.AnimSimulatorSystem
             // 非循环播放时，注册 动画完成的回调
             if (animData.isLoop == false)
                 ScheduleOnceComplete(rendererParam, animData, onOncePlayComplete);
+            return true;
         }
 
         /// <summary>播放动画，仅当 指定轨道上 没有正在播放的动画。</summary>
@@ -944,18 +964,21 @@ namespace Ale.AnimSimulatorSystem
             if (speed == 0f) return; // 速度为0, 动画暂停，无法完成
 
             float duration = GetAnimDuration(rendererParam, animData.ResolveAnimName());
-            if (duration <= 0f) return;
+            // 单帧姿势没有「播完」可等：随即回调，但不停掉它，否则姿势一闪就没了。
+            // 不能当场回调：回调里接着播下一个姿势会层层嵌套，直到栈溢出。
+            bool isPose = duration <= 0f;
+            if (isPose && onOncePlayComplete == null) return;
 
             // 同一条数据不重复排期
             CancelOnceComplete(animData);
 
             // unscaled: false —— 动画本身受 timeScale 影响，计时要跟着它走，否则暂停期间动画没动、动作却提前播完了。
             // owner 传 this，组件销毁后不再回调
-            var handle = AtPlaybackRate(ToolkitTween.DelayedCall(duration / speed, () =>
+            var handle = AtPlaybackRate(ToolkitTween.DelayedCall(isPose ? 0.001f : duration / speed, () =>
             {
                 _animOnceCompleteHandleMap.Remove(animData);
                 // 停止播放。从 正在播放的动画列表中移除。
-                StopAnim(animData);
+                if (!isPose) StopAnim(animData);
                 // 触发回调
                 onOncePlayComplete?.Invoke(animData);
             }, unscaled: false, owner: this));

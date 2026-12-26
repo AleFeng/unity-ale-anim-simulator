@@ -481,12 +481,15 @@ namespace Ale.AnimSimulatorSystem
 
         private void OnDisable()
         {
-            // 清除 延迟停止 动画动作 的协程
-            ClearCorDelayStopAnimAction();
-
-            // 注销出 动画模拟器管理器
-            if (AnimSimulatorManager.Instance)
-                AnimSimulatorManager.Instance.UnregisterAnimActionPlayer(this);
+            // 先收尾再注销：本物体停用后协程不再走，动作会永远停在「播放中」；
+            // 而完成回调里管理器还要按本播放器找它的动作列表。
+            try { StopCurrentAnimAction(); }
+            finally
+            {
+                // 注销出 动画模拟器管理器。外部回调抛异常也要注销，否则重新启用时会重复登记
+                if (AnimSimulatorManager.Instance)
+                    AnimSimulatorManager.Instance.UnregisterAnimActionPlayer(this);
+            }
         }
 
         #region 操作事件
@@ -671,11 +674,11 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 播放 动画-普通模式
         /// </summary>
-        private void PlayAnimNormalMode()
+        /// <returns>主动画是否播成</returns>
+        private bool PlayAnimNormalMode()
         {
-            if (!animator || _animDataCurrent == null) return;
             // 播放动画
-            animator.PlayAnim
+            bool isPlayed = animator.PlayAnim
             (
                 _animDataCurrent,
                 _ =>
@@ -688,6 +691,7 @@ namespace Ale.AnimSimulatorSystem
                     }
                 }
             );
+            if (!isPlayed) return false;
             // 联动动画同时起播。不挂完成回调：动作何时结束只由主动画决定。
             foreach (var linkedData in _linkedAnimDatasCurrent)
                 animator.PlayAnim(linkedData);
@@ -703,6 +707,7 @@ namespace Ale.AnimSimulatorSystem
             
             // 修改 进度条的值。单次播放时，直接设置为 1。
             ModifyProgressBarsValue(1f);
+            return true;
         }
         
         /// <summary>
@@ -715,9 +720,10 @@ namespace Ale.AnimSimulatorSystem
             // 等待 延迟时间
             yield return new WaitForSeconds(delayTime);
             
-            // 调用 动作完成事件回调
-            _onActionCompleteEvent?.Invoke(this);
-            _onActionCompleteEvent = null; // 清除回调，避免重复调用
+            _corPlayAnimNormalModeIsLoopOnComplete = null;
+            // 动作算完成了，回调里接播不该再受最小间隔限制
+            _animActionStartTime = -1f;
+            RaiseActionComplete();
         }
         #endregion
         
@@ -725,10 +731,11 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 设置 动画-拖拽模式
         /// </summary>
-        private void SetAnimDragMode()
+        /// <returns>主动画是否播成</returns>
+        private bool SetAnimDragMode()
         {
             // 设置为 动画-进度控制模式。等待 光标拖拽 控制 动画播放进度
-            SetAnimProgressMode();
+            return SetAnimProgressMode();
         }
 
         /// <summary>
@@ -776,10 +783,11 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 设置 动画-旋转模式
         /// </summary>
-        private void SetAnimRotateMode()
+        /// <returns>主动画是否播成</returns>
+        private bool SetAnimRotateMode()
         {
             // 设置为 动画-进度控制模式。等待 光标旋转 控制 动画播放进度
-            SetAnimProgressMode();
+            return SetAnimProgressMode();
         }
         
         /// <summary>
@@ -854,13 +862,14 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 设置 动画-按压模式
         /// </summary>
-        private void SetAnimPressMode()
+        /// <returns>主动画是否播成</returns>
+        private bool SetAnimPressMode()
         {
             // 播放新动画之前，获取 当前动画进度。
             float progressStart = GetAnimProgress();
             
             // 设置为 动画-进度控制模式。等待 光标按压 控制 动画播放进度
-            SetAnimProgressMode();
+            if (!SetAnimProgressMode()) return false;
             
             // 检查 是否已经处于 按压模式 动画播放中
             if (_isPressModeAnimPlaying)
@@ -869,6 +878,7 @@ namespace Ale.AnimSimulatorSystem
             else
                 // 标记为 正在播放 按压模式动画
                 _isPressModeAnimPlaying = true;
+            return true;
         }
         
         /// <summary>
@@ -975,15 +985,15 @@ namespace Ale.AnimSimulatorSystem
         /// <para>原先带一个 <c>AnimAction</c> 入参，但方法体从不使用它，三个调用点又都传的
         /// <c>_animActionCurrent</c>——徒增「传进去的会被用到」的错觉，故去掉。</para>
         /// </summary>
-        private void SetAnimProgressMode()
+        /// <returns>主动画是否播成</returns>
+        private bool SetAnimProgressMode()
         {
-            if (!animator || _animDataCurrent == null) return;
             // 不循环，播放速度为0。由玩家操作 直接设置动画进度。
             _animDataCurrent.isLoop = false;
             _animDataCurrent.speed = 0f;
             _animDataCurrent.isProgressDriven = true;
             // 播放动画
-            animator.PlayAnim(_animDataCurrent);
+            if (!animator.PlayAnim(_animDataCurrent)) return false;
             // 联动动画同样交给玩家驱动进度
             foreach (var linkedData in _linkedAnimDatasCurrent)
             {
@@ -992,6 +1002,7 @@ namespace Ale.AnimSimulatorSystem
                 linkedData.isProgressDriven = true;
                 animator.PlayAnim(linkedData);
             }
+            return true;
         }
 
         /// <summary>把同一个进度写入全部联动动画的轨道。</summary>
@@ -1180,6 +1191,9 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 当前正在播放的动画动作；没有在播则为 <c>null</c>。
         ///
+        /// <para>单次、拖拽、旋转、按压动作的完成回调执行时已经是 <c>null</c>；
+        /// 循环动作回调之后还在播，仍是那一条。</para>
+        ///
         /// <para>供 UI 层读取本次播放的操作类型与方向配置（动作列表 UI 的操作提示就靠它）。
         /// 本字段在起播的类型分派<b>之前</b>就已赋值，而 <c>PlayAnimAction</c> 只有走到最后才返回
         /// <c>true</c>——故调用方在「起播成功」分支里读到的必定是本次这一条。</para>
@@ -1247,16 +1261,17 @@ namespace Ale.AnimSimulatorSystem
                 {
                     // 仅在 满足条件的动作 中 按顺序选择
                     var candidatesOrder = GetAnimActionsMeetConditions();
-                    if (candidatesOrder.Count == 0) break;
+                    // 还不能播时不推进次序；动画播不出来的照样推进，免得次序卡死在那一条上
+                    if (candidatesOrder.Count == 0 || !CanStartAnimAction()) break;
                     // 修正 越界的顺序索引
                     if (_animActionIndexOrder < 0 || _animActionIndexOrder >= candidatesOrder.Count)
                         _animActionIndexOrder = 0;
                     // 获取 当前顺序的动画动作
                     var animAction = candidatesOrder[_animActionIndexOrder];
+                    // 更新 顺序播放 的当前索引
+                    _animActionIndexOrder = (_animActionIndexOrder + 1) % candidatesOrder.Count;
                     // 播放 动画动作
-                    if (PlayAnimAction(animAction, onActionComplete, onActionStart))
-                        // 更新 顺序播放 的当前索引
-                        _animActionIndexOrder = (_animActionIndexOrder + 1) % candidatesOrder.Count;
+                    PlayAnimAction(animAction, onActionComplete, onActionStart);
                     break;
                 }
                 // 随机
@@ -1297,14 +1312,21 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
 
+        // 正在为新动作让位。此时旧动作的完成回调里再起播不成立，否则新旧两条会互相顶替
+        private bool _isReplacingAnimAction;
+
+        /// <summary>现在能否起播：本组件启用中、没有在为别的动作让位、已过最小间隔。</summary>
+        private bool CanStartAnimAction()
+            => isActiveAndEnabled && !_isReplacingAnimAction &&
+               Time.time - _animActionStartTime >= playAnimActionIntervalTime;
+
         /// <summary>
         /// 播放 动画动作
         /// </summary>
         /// <param name="animAction">播放的 动画动作</param>
         /// <param name="onActionComplete">动作完成的回调</param>
         /// <param name="onActionStart">动作开始的回调</param>
-        /// <returns></returns>
-        /// <exception cref="ArgumentOutOfRangeException"></exception>
+        /// <returns>是否播成。主动画播不出来时返回 false：不加进度、不发「开始」与「生效」，传入的回调也不会来。</returns>
         private bool PlayAnimAction
         (
             AnimAction animAction, 
@@ -1315,11 +1337,26 @@ namespace Ale.AnimSimulatorSystem
             if (animAction == null) return false;
             
             // 限制短时间内连续播放
-            if (Time.time - _animActionStartTime < playAnimActionIntervalTime) return false;
+            if (!CanStartAnimAction()) return false;
+
+            if (!animator)
+            {
+                AnimSimLog.Warn(this, $"{gameObject.name} 的动画控制器 未设置。");
+                return false;
+            }
             
+            // 名字写错的在停掉旧动作之前就拦下
+            if (!animator.CheckAnimExists(animAction.ResolveAnimName())) return false;
+
             // 立即停止 当前正在播放的 动画动作。
             if (_animActionCurrent != null)
-                StopAnimActionImmediate();
+            {
+                _isReplacingAnimAction = true;
+                try { StopAnimActionImmediate(); }
+                finally { _isReplacingAnimAction = false; }
+                // 旧动作的完成回调里可能把本组件停用、或把角色销毁了
+                if (!isActiveAndEnabled || !animator) return false;
+            }
             // 清除 延迟停止 动画动作 的协程
             ClearCorDelayStopAnimAction();
             
@@ -1354,6 +1391,9 @@ namespace Ale.AnimSimulatorSystem
                             _animActionCurrent.startDelayTime,
                             blendWeight: AnimTrackBlendWeight
                         ));
+            // 播不成时要还原：「选择」类型会先存下回调，等玩家挑动作
+            var onActionCompletePrev = _onActionCompleteEvent;
+            var onActionStartPrev = _onActionStartEvent;
             // 记录动作完成的回调
             if (onActionComplete != null)
                 _onActionCompleteEvent = onActionComplete;
@@ -1364,30 +1404,41 @@ namespace Ale.AnimSimulatorSystem
             _animActionStartTime = Time.time;
             
             // 根据 动画动作的类型 处理不同的交互方式
+            bool isPlayed = false;
             switch (_animActionCurrent.actionOperationType)
             {
                 // 点击
                 case EAnimActionOperationType.Click:
                     // 播放动画-普通模式
-                    PlayAnimNormalMode();
+                    isPlayed = PlayAnimNormalMode();
                     break;
                 // 拖拽
                 case EAnimActionOperationType.Drag:
                     // 设置动画-拖拽模式。等待光标拖拽 控制 动画播放进度
-                    SetAnimDragMode();
+                    isPlayed = SetAnimDragMode();
                     break;
                 // 旋转
                 case EAnimActionOperationType.Rotate:
                     // 设置动画-旋转模式。等待光标旋转 控制 动画播放进度
-                    SetAnimRotateMode();
+                    isPlayed = SetAnimRotateMode();
                     break;
                 // 按压
                 case EAnimActionOperationType.Press:
                     // 设置动画-按压模式。等待光标按压 控制 动画播放进度
-                    SetAnimPressMode();
+                    isPlayed = SetAnimPressMode();
                     // 立刻播放 按压动画。动画进度会逐渐上升到100%。
-                    PlayAnimPressMode();
+                    if (isPlayed) PlayAnimPressMode();
                     break;
+            }
+
+            // 主动画没播成（后端缺组件等，后端已警告）：撤回，当作没有播过
+            if (!isPlayed)
+            {
+                _isAnimActionPlaying = false;
+                ClearCurrentAnimAction();
+                _onActionCompleteEvent = onActionCompletePrev;
+                _onActionStartEvent = onActionStartPrev;
+                return false;
             }
             
             // 触发 动作开始的回调
@@ -1504,20 +1555,30 @@ namespace Ale.AnimSimulatorSystem
                 foreach (var linkedData in _linkedAnimDatasCurrent)
                     animator.StopAnim(linkedData);
             }
-            else
-                AnimSimLog.Warn(this, $"{gameObject.name} 的动画控制器 未设置。");
+
+            // 回调必须放在最后：回调里可能接着播下一个动作，状态没清干净的话会再走进本方法，无限递归
+            ClearCurrentAnimAction();
+            RaiseActionComplete();
+        }
+
+        /// <summary>清掉「当前动作」的全部记录。不停动画、不触发回调。</summary>
+        private void ClearCurrentAnimAction()
+        {
             _linkedAnimDatasCurrent.Clear();
-
-            // 触发 动作完成的回调
-            _onActionCompleteEvent?.Invoke(this);
-            _onActionCompleteEvent = null; // 清除回调，避免重复调用
-
             // 清除 当前正在播放的 动画动作
             _animActionCurrent = null;
             // 清除 当前正在播放的 动画数据
             _animDataCurrent = null;
             // 重置计时
             _animActionStartTime = -1f;
+        }
+
+        /// <summary>触发 动作完成的回调。先摘下再调用，回调里接着播时登记的新回调才不会被清掉。</summary>
+        private void RaiseActionComplete()
+        {
+            var onActionComplete = _onActionCompleteEvent;
+            _onActionCompleteEvent = null;
+            onActionComplete?.Invoke(this);
         }
         
         /// <summary>

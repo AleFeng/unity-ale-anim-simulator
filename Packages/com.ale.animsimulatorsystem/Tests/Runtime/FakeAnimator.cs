@@ -19,8 +19,11 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>只看起播、恢复、停止、清除。淡入淡出逐帧写透明度，断言次序时用这个。</summary>
         public List<string> Calls => Log.Where(x => !x.StartsWith("Alpha:")).ToList();
 
-        /// <summary>当作不存在的动画名：起播失败、时长为 0。</summary>
+        /// <summary>当作不存在的动画名：起播失败并警告一条、时长为 -1。</summary>
         public readonly HashSet<string> MissingAnims = new HashSet<string>();
+
+        /// <summary>动画存在，但后端播不出来（例如缺组件）。</summary>
+        public bool FailPlay;
 
         /// <summary>每条动画的时长（秒）。</summary>
         public float Duration = 0.1f;
@@ -67,7 +70,11 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         protected override bool PlayAnimOnRenderer(Component rendererParam, AnimData animData, int trackIndex)
         {
-            if (MissingAnims.Contains(animData.animName)) return false;
+            if (FailPlay || MissingAnims.Contains(animData.animName))
+            {
+                AnimSimLog.Warn(this, $"假后端播不出动画 '{animData.animName}'");
+                return false;
+            }
             Log.Add($"Play:{rendererParam.name}:{trackIndex}:{animData.animName}");
             _progress[(rendererParam, trackIndex)] = 0f;
             return true;
@@ -93,7 +100,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         }
 
         protected override float GetAnimDuration(Component rendererParam, string animName)
-            => MissingAnims.Contains(animName) ? 0f : Duration;
+            => MissingAnims.Contains(animName) ? -1f : Duration;
 
         protected override float GetRendererAlpha(Component rendererParam)
             => _alphas.TryGetValue(rendererParam, out var alpha) ? alpha : 1f;

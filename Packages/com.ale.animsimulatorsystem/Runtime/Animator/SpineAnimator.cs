@@ -222,8 +222,8 @@ namespace Ale.AnimSimulatorSystem
         {
             if (string.IsNullOrEmpty(animName)) return 0f;
             var skeletonData = GetSkeletonData(AsSkeleton(rendererParam));
-            var anim = skeletonData?.FindAnimation(animName);
-            return anim?.Duration ?? 0f;
+            if (skeletonData == null) return 0f;
+            return skeletonData.FindAnimation(animName)?.Duration ?? -1f;
         }
 
         /// <inheritdoc/>

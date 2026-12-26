@@ -521,7 +521,7 @@ namespace Ale.AnimSimulatorSystem
         protected override float GetAnimDuration(Component rendererParam, string animName)
         {
             var clip = FindClip(animName);
-            return clip ? clip.length : 0f;
+            return clip ? clip.length : -1f;
         }
 
         #endregion
