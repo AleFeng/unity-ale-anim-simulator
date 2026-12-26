@@ -32,61 +32,45 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 设置 皮肤组数据
         /// </summary>
-        /// <param name="animActor"></param>
+        /// <param name="animActor">当前角色。传 <c>null</c> 清空列表。</param>
         public void SetAnimActor(AnimActor animActor)
         {
-            // 检查 是否相同角色
-            if (_animActor == animActor) return;
+            // 检查 是否相同角色。按引用比较：旧角色销毁后与 null 用 == 是相等的，会漏掉清空
+            if (ReferenceEquals(_animActor, animActor)) return;
             // 记录当前角色
             _animActor = animActor;
 
-            // 刷新 皮肤组列表UI
-            if (_animActor && _animActor.AnimActorSkinGroups != null)
+            // 忘掉上次选中的页签，否则再选第一个会被当成没变化
+            if (_skinGroupTabSelected) _skinGroupTabSelected.SetIsSelected(false);
+            _skinGroupTabSelected = null;
+
+            // 获取 皮肤组数量
+            var skinGroups = _animActor ? _animActor.AnimActorSkinGroups : null;
+            var skinGroupsCount = skinGroups?.Length ?? 0;
+
+            // 实例化 数量不足的页签
+            for (int i = _uiAnimActorSkinGroupTabList.Count; i < skinGroupsCount; i++)
             {
-                // 获取 皮肤组数量
-                var skinGroupsCount = _animActor.AnimActorSkinGroups.Length;
-                
-                // 实例化 数量不足的页签
-                for (int i = _uiAnimActorSkinGroupTabList.Count; i < skinGroupsCount; i++)
-                {
-                    // 实例化 页签
-                    var tabInstance = Instantiate(uiAnimActorSkinGroupTabPrefab, uiAnimActorSkinGroupTabRoot);
-                    tabInstance.onClickSkinGroupTab = OnSelectSkinGroupTab; // 监听 页签点击 事件
-                    // 添加到 列表
-                    _uiAnimActorSkinGroupTabList.Add(tabInstance);
-                }
-                // 设置 页签数据
-                for (int i = 0; i < skinGroupsCount; i++)
-                {
-                    // 显示 页签
-                    var tabInstance = _uiAnimActorSkinGroupTabList[i];
-                    tabInstance.gameObject.SetActive(true);
-                    // 设置 皮肤组数据
-                    var animActorSkinGroup = _animActor.AnimActorSkinGroups[i];
-                    tabInstance.SetAnimActorSkinGroup(animActorSkinGroup);
-                }
-                // 多余页签 隐藏
-                for (int i = skinGroupsCount; i < _uiAnimActorSkinGroupTabList.Count; i++)
-                {
-                    _uiAnimActorSkinGroupTabList[i].gameObject.SetActive(false);
-                }
-                
-                // 默认选中 第一个 皮肤组页签
-                if (skinGroupsCount > 0)
-                    OnSelectSkinGroupTab(_uiAnimActorSkinGroupTabList[0]);
+                // 实例化 页签
+                var tabInstance = Instantiate(uiAnimActorSkinGroupTabPrefab, uiAnimActorSkinGroupTabRoot);
+                tabInstance.onClickSkinGroupTab = OnSelectSkinGroupTab; // 监听 页签点击 事件
+                // 添加到 列表
+                _uiAnimActorSkinGroupTabList.Add(tabInstance);
             }
-            // 清空 皮肤组列表UI
+            // 设置 页签数据，多余页签 隐藏
+            for (int i = 0; i < _uiAnimActorSkinGroupTabList.Count; i++)
+            {
+                var tabInstance = _uiAnimActorSkinGroupTabList[i];
+                tabInstance.gameObject.SetActive(i < skinGroupsCount);
+                if (i < skinGroupsCount)
+                    tabInstance.SetAnimActorSkinGroup(skinGroups[i]);
+            }
+
+            // 默认选中 第一个 皮肤组页签；没有皮肤组时清空 列表的数据内容
+            if (skinGroupsCount > 0)
+                OnSelectSkinGroupTab(_uiAnimActorSkinGroupTabList[0]);
             else
-            {
-                // 所有页签 隐藏
-                for (int i = 0; i < _uiAnimActorSkinGroupTabList.Count; i++)
-                {
-                    _uiAnimActorSkinGroupTabList[i].gameObject.SetActive(false);
-                }
-                
-                // 清空 列表的数据内容
                 RebuildSkinListContents(null);
-            }
         }
 
         /// <summary>

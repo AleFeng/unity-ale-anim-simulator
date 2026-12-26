@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using Ale.Toolkit.Runtime;
 using UnityEngine;
 using UnityEngine.Serialization;
@@ -288,38 +289,48 @@ namespace Ale.AnimSimulatorSystem
         
         #region 存档与加载
         /// <summary>
-        /// 加载 数据
+        /// 加载 数据：存档里提到的皮肤组换成存档记录的皮肤，没提到的组保持原样。
+        /// <para>记录里已经删掉的皮肤名会跳过；必选组一个都找不回来时，该组保持原样。</para>
         /// </summary>
         /// <param name="animActorSaveData">存档数据</param>
         public void LoadData(AnimActorSaveData animActorSaveData)
         {
+            if (animActorSkinGroups == null) return;
+
+            bool isChanged = false;
             // 加载 皮肤组:已选择皮肤 映射表
             foreach (var skinGroupToSelectedSkinNameList in animActorSaveData.skinGroupToSelectedSkinMap)
             {
                 // 查找 皮肤组
                 var skinGroupName = skinGroupToSelectedSkinNameList.Key;
-                var animActorSkinGroup = Array.Find(animActorSkinGroups, 
+                var animActorSkinGroup = Array.Find(animActorSkinGroups,
                     group => group.skinGroupName == skinGroupName);
-                if (animActorSkinGroup == null) continue;
-                
-                // 初始化 皮肤组:已选择皮肤 队列
-                _skinGroupToSelectedSkinListMap[animActorSkinGroup] = new List<AnimActorSkin>();
-                // 加载 已选择皮肤 列表
-                var selectedSkinNameList = skinGroupToSelectedSkinNameList.Value;
-                foreach (var selectedSkinName in selectedSkinNameList)
+                var savedSkinNames = skinGroupToSelectedSkinNameList.Value;
+                if (animActorSkinGroup?.animActorSkins == null || savedSkinNames == null) continue;
+
+                // 按存档的顺序查找 角色皮肤
+                var savedSkins = new List<AnimActorSkin>();
+                foreach (var savedSkinName in savedSkinNames)
                 {
-                    // 查找 角色皮肤
-                    var animActorSkin = Array.Find(animActorSkinGroup.animActorSkins, 
-                        skin => skin.skinName == selectedSkinName);
-                    if (animActorSkin == null) continue;
-                    
-                    // 添加到 已选择皮肤 队列
-                    _skinGroupToSelectedSkinListMap[animActorSkinGroup].Add(animActorSkin);
-                    
-                    // 添加 皮肤。等待初始化后 刷新。
-                    AddSkin(animActorSkinGroup, animActorSkin, false);
+                    var animActorSkin = Array.Find(animActorSkinGroup.animActorSkins,
+                        skin => skin.skinName == savedSkinName);
+                    if (animActorSkin != null) savedSkins.Add(animActorSkin);
                 }
+                if (savedSkins.Count == 0 && animActorSkinGroup.isMustSelectSkin) continue;
+
+                if (_skinGroupToSelectedSkinListMap.TryGetValue(animActorSkinGroup, out var selectedSkinList))
+                {
+                    // 相同就不动：脱下重穿会打乱各组之间的叠加顺序
+                    if (selectedSkinList.SequenceEqual(savedSkins)) continue;
+                    foreach (var animActorSkin in selectedSkinList.ToArray())
+                        RemoveSkin(animActorSkinGroup, animActorSkin, false, true);
+                }
+                foreach (var animActorSkin in savedSkins)
+                    AddSkin(animActorSkinGroup, animActorSkin, false);
+                isChanged = true;
             }
+
+            if (isChanged && animator) animator.RefreshSkin();
         }
         
         /// <summary>

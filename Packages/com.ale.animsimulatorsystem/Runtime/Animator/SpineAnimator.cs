@@ -364,10 +364,7 @@ namespace Ale.AnimSimulatorSystem
             if (!spineSkeletonAnimation) return;
 
             // 销毁 旧的打包材质与图集
-            if (_repackedMaterial)
-                Destroy(_repackedMaterial);
-            if (_repackedAtlas)
-                Destroy(_repackedAtlas);
+            DestroyRepacked();
             // 获取 当前皮肤
             Skin skinCurrent = spineSkeletonAnimation.Skeleton.Skin;
             // 打包成 新的皮肤
@@ -389,6 +386,20 @@ namespace Ale.AnimSimulatorSystem
             // 清理未使用的资源。性能开销较大，建议仅在必要时调用。
             AtlasUtilities.ClearCache();
             Resources.UnloadUnusedAssets();
+        }
+
+        // 运行期生成的资源不会随组件一起销毁
+        private void DestroyRepacked()
+        {
+            if (_repackedMaterial) Destroy(_repackedMaterial);
+            if (_repackedAtlas) Destroy(_repackedAtlas);
+        }
+
+        /// <inheritdoc/>
+        protected override void OnDestroy()
+        {
+            base.OnDestroy();
+            DestroyRepacked();
         }
 
         #endregion

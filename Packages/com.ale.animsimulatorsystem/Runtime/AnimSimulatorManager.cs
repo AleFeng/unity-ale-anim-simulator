@@ -1238,17 +1238,12 @@ namespace Ale.AnimSimulatorSystem
         }
         
         /// <summary>
-        /// 刷新 角色皮肤组 列表UI
+        /// 刷新 角色皮肤组 列表UI。没有角色时清空。
         /// </summary>
         private void RefreshUIAnimActorSkinGroupList()
         {
-            var animActor = AnimActorCurrent;
-            if (animActor)
-            {
-                // 刷新 皮肤列表UI
-                if (_uiAnimActorSkinGroupListInstance)
-                    _uiAnimActorSkinGroupListInstance.SetAnimActor(animActor);
-            }
+            if (_uiAnimActorSkinGroupListInstance)
+                _uiAnimActorSkinGroupListInstance.SetAnimActor(AnimActorCurrent);
         }
         #endregion
         

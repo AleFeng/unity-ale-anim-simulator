@@ -65,6 +65,14 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>某渲染器当前的透明度。</summary>
         public float AlphaOf(Component renderer) => GetRendererAlpha(renderer);
 
+        /// <summary>应用到身上的皮肤（不含基础皮肤），按叠加顺序。任何非空名字都算存在。</summary>
+        public string[] Worn = Array.Empty<string>();
+
+        protected override bool HasSkin(string skinName) => !string.IsNullOrEmpty(skinName);
+
+        protected override void ApplySkins(IReadOnlyList<string> baseSkinNames, IReadOnlyList<string> applySkinNames)
+            => Worn = applySkinNames.ToArray();
+
         protected override Component ResolveDefaultRenderer() => Body;
 
         protected override IEnumerable<FAnimStateData> EnumerateStateDatas()

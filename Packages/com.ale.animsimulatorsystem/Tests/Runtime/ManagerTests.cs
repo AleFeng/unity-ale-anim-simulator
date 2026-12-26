@@ -106,6 +106,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             Set(_manager, "playerCamera", _camera);
             Set(_manager, "uiCanvas", _canvas);
             Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", _canvas.transform));
+            Set(_manager, "uiAnimActorSkinGroupListRoot", NewRect("SkinRoot", _canvas.transform));
             if (withCanvasGroup) Set(_manager, "uiCanvasGroup", _canvas.gameObject.AddComponent<CanvasGroup>());
             go.SetActive(true);
         }
@@ -293,6 +294,68 @@ namespace Ale.AnimSimulatorSystem.Tests
         }
 
         #endregion
+
+        // 换装列表跟着当前角色走：换了人指向新角色并选中第一个页签，没有角色或没有皮肤组时清空
+        [UnityTest]
+        public IEnumerator SkinList_FollowsCurrentActor()
+        {
+            var listTemplate = NewRect("SkinList", _templates.transform).gameObject.AddComponent<UIAnimActorSkinGroupList>();
+            var tab = NewRect("Tab", _templates.transform).gameObject.AddComponent<UIAnimActorSkinGroupTab>();
+            Set(tab, "goIsSelected", NewRect("Selected", tab.transform).gameObject);
+            Set(listTemplate, "uiAnimActorSkinGroupTabPrefab", tab);
+            Set(listTemplate, "uiAnimActorSkinGroupTabRoot", listTemplate.transform);
+            _config.uiAnimActorSkinGroupListPrefab = listTemplate;
+            bool hasGroups = true;
+            _loader.CreatePrefab = () =>
+            {
+                var go = new GameObject("Prefab");
+                var actor = go.AddComponent<AnimActor>();
+                if (hasGroups) Set(actor, "animActorSkinGroups", SkinTests.CreateSkinGroups());
+                return go;
+            };
+            CreateManager();
+            yield return null;
+            var list = _manager.GetComponentInChildren<UIAnimActorSkinGroupList>(true);
+            var contents = (List<UIAnimActorSkinBoxContent>)typeof(UIAnimActorSkinGroupList)
+                .GetField("_uiAnimActorSkinBoxContentList", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+            // 页签的选中标记，按显示出来的页签排
+            bool[] Tabs() => list.GetComponentsInChildren<UIAnimActorSkinGroupTab>()
+                .Select(x => x.transform.GetChild(0).gameObject.activeSelf).ToArray();
+
+            void AssertShows(string actorName)
+            {
+                CollectionAssert.AreEqual(new[] { true, false }, Tabs());
+                Assert.AreEqual(2, contents.Count);
+                Assert.IsTrue(contents[0].animActor, "列表指着已经销毁的角色");
+                Assert.AreEqual(actorName + "(Clone)", contents[0].animActor.name);
+            }
+
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            yield return null;
+            AssertShows("actor/A.prefab");
+
+            _manager.StartAnimSimulatorWithParam("B");
+            _loader.Complete(1);
+            yield return null;
+            AssertShows("actor/B.prefab");
+
+            _manager.StopAnimSimulator();
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.IsEmpty(contents);
+
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(2);
+            yield return null;
+            AssertShows("actor/A.prefab");
+
+            hasGroups = false;
+            _manager.StartAnimSimulatorWithParam("C");
+            _loader.Complete(3);
+            yield return null;
+            CollectionAssert.IsEmpty(contents);
+            CollectionAssert.IsEmpty(Tabs());
+        }
 
         #region 隐藏期间
 
