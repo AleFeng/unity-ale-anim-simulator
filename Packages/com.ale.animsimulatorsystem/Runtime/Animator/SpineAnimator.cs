@@ -128,11 +128,14 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
 
-        // 设置 初始进度值与速度。若反转，则从结束位置起、速度取负。
+        // 设置 方向与速度。倒放用 Reverse 而不是负的 TimeScale：Spine 不支持负值，时间走成负数后就没有对应的关键帧，循环只能播一遍。
+        // 倒放时 TrackTime 仍从 0 往上走，由 Spine 在应用姿势时换算成「时长 - 时间」。
         private static void ApplyDirectionAndSpeed(TrackEntry trackEntry, bool isReverse, float speed)
         {
-            trackEntry.TrackTime = isReverse ? trackEntry.Animation.Duration : 0f;
-            trackEntry.TimeScale = isReverse ? -speed : speed;
+            trackEntry.Reverse = isReverse;
+            trackEntry.TimeScale = speed;
+            // Spine 回收 TrackEntry 时不重置 Reverse，不还原的话会带给下一个直接调用 AnimationState 的人
+            if (isReverse) trackEntry.Dispose += entry => entry.Reverse = false;
         }
 
         // 已经乘过播放倍率的骨架。倍率乘在 timeScale 上，会再与每条动画自己的速度相乘
@@ -163,16 +166,16 @@ namespace Ale.AnimSimulatorSystem
 
             if (resumeAnimData != null)
             {
-                // 栈里还压着上一条：恢复播放它（循环）
+                // 栈里还压着上一条：恢复播放它（循环）。
+                // 由玩家驱动进度的不循环、速度保持 0：循环会把终点取模回起点，拉到头时画面跳到另一端。
                 var skeletonData = GetSkeletonData(skeletonAnimation);
                 var anim = skeletonData?.FindAnimation(resumeAnimData.ResolveAnimName());
                 if (anim != null)
                 {
-                    var trackEntryResume = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, true);
+                    var trackEntryResume = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, !resumeAnimData.isProgressDriven);
                     // 恢复出来的是一条新的 TrackEntry，权重、方向与速度都不会自己继承，须按被恢复那条的配置重设
                     ApplyBlendWeight(trackEntryResume, resumeAnimData.BlendWeight);
-                    ApplyDirectionAndSpeed(trackEntryResume, resumeAnimData.isReverse,
-                        Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)));
+                    ApplyDirectionAndSpeed(trackEntryResume, resumeAnimData.isReverse, Mathf.Abs(resumeAnimData.speed));
                     return;
                 }
             }
@@ -228,7 +231,9 @@ namespace Ale.AnimSimulatorSystem
         {
             var entry = GetTrackEntry(rendererParam, trackIndex);
             if (entry?.Animation == null || entry.Animation.Duration <= 0f) return 0f;
-            return Mathf.Clamp01(entry.TrackTime / entry.Animation.Duration);
+            float progress = Mathf.Clamp01(entry.TrackTime / entry.Animation.Duration);
+            // 对外的进度始终是 0 为动画开头、1 为结尾，与播放方向无关
+            return entry.Reverse ? 1f - progress : progress;
         }
 
         /// <inheritdoc/>
@@ -236,7 +241,8 @@ namespace Ale.AnimSimulatorSystem
         {
             var entry = GetTrackEntry(rendererParam, trackIndex);
             if (entry?.Animation == null || entry.Animation.Duration <= 0f) return false;
-            entry.TrackTime = entry.Animation.Duration * Mathf.Clamp01(progress);
+            progress = Mathf.Clamp01(progress);
+            entry.TrackTime = entry.Animation.Duration * (entry.Reverse ? 1f - progress : progress);
             return true;
         }
 

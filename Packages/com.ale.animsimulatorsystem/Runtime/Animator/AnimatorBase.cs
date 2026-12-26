@@ -588,10 +588,12 @@ namespace Ale.AnimSimulatorSystem
             // 递归调度：播放一次动画，等待 动画时长+随机间隔 后，调度下一次
             void ScheduleNextLoop()
             {
-                if (!rendererParam || !rendererParam.gameObject.activeInHierarchy) return;
+                if (!rendererParam) return;
 
-                // 仅当该轨道空闲时才播放，避免与其它来源的动画抢轨道
-                PlayAnimWhenTrackEmpty(rendererParam, animDataOnce);
+                // 仅当该轨道空闲时才播放，避免与其它来源的动画抢轨道。
+                // 隐藏期间只跳过播放、照常排下一次：在这里停下的话，重新显示后没有谁会再启动它。
+                if (rendererParam.gameObject.activeInHierarchy)
+                    PlayAnimWhenTrackEmpty(rendererParam, animDataOnce);
 
                 // 计算随机间隔，等待 动画时长 + 间隔时间 后，调度下一次循环
                 float intervalDelay = UnityEngine.Random.Range(animDataOnce.loopIntervalTimeRange.x, animDataOnce.loopIntervalTimeRange.y);
@@ -794,10 +796,13 @@ namespace Ale.AnimSimulatorSystem
 
             animDataListPlaying.RemoveAt(index);
 
+            // 移除的是被压住的那条：轨道上播的是别的动画，不能动它
+            if (index < animDataListPlaying.Count) return;
+
             var rendererComp = ResolveTrackRenderer(trackIndex);
             if (!rendererComp) return;
 
-            if (index == animDataListPlaying.Count && index > 0)
+            if (index > 0)
             {
                 // 被移除的是栈顶，且栈里还压着别的动画：恢复播放上一条
                 StopAnimOnRenderer(rendererComp, trackIndex, animDataListPlaying[index - 1]);
@@ -805,7 +810,7 @@ namespace Ale.AnimSimulatorSystem
             }
             else
             {
-                // 否则，直接停止该轨道动画
+                // 栈里没有别的动画，直接停止该轨道
                 StopAnimOnRenderer(rendererComp, trackIndex, null);
                 _trackToPlayToken.Remove(trackIndex);
             }

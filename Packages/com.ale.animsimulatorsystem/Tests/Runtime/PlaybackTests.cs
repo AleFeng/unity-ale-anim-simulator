@@ -54,6 +54,58 @@ namespace Ale.AnimSimulatorSystem.Tests
         }
 
         [UnityTest]
+        public IEnumerator CoveredOnce_Completes_KeepsCurrentPlaying()
+        {
+            _animator = FakeAnimator.Create();
+            var idle = Loop("idle");
+            _animator.Log.Clear();
+            int completed = 0;
+
+            _animator.PlayAnim(new AnimData("wave", 10), _ => completed++);
+            _animator.PlayAnim(idle);
+            int tokenIdle = _animator.GetAnimPlayToken(10);
+            yield return new WaitForSeconds(0.3f);
+
+            Assert.AreEqual(1, completed);
+            CollectionAssert.AreEqual(new[] { "Play:body:10:wave", "Play:body:10:idle" }, _animator.Calls);
+            Assert.AreEqual(tokenIdle, _animator.GetAnimPlayToken(10));
+
+            // 被压住的那条已经摘掉，停掉当前这条后轨道应当空出来，而不是把它恢复回来
+            _animator.StopAnim(idle);
+            Assert.AreEqual("Stop:body:10", _animator.Calls[2]);
+        }
+
+        [UnityTest]
+        public IEnumerator LoopInterval_HideThenShow_KeepsPlaying()
+        {
+            var blink = Loop("blink");
+            blink.loopIntervalTimeRange = new Vector2(0.05f, 0.05f);
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { blink } },
+                new FAnimStateData { stateName = "stay" });
+            yield return null; // 等 Start 跑完
+            _animator.AddAnimState("stay");
+            _animator.AddAnimState("idle");
+
+            _animator.FadeAnimator(false, null, clearAnimOnFadeOut: false);
+            yield return new WaitUntil(() => !_animator.Body.gameObject.activeSelf);
+            _animator.Log.Clear();
+            yield return new WaitForSeconds(0.4f);
+            CollectionAssert.DoesNotContain(_animator.Calls, "Play:body:10:blink");
+
+            _animator.FadeAnimator(true);
+            yield return new WaitForSeconds(0.4f);
+            CollectionAssert.Contains(_animator.Calls, "Play:body:10:blink");
+
+            // 状态移除后调度必须停下。stay 还占着渲染器，物体保持显示，调度没停就会被看到
+            _animator.RemoveAnimState("idle");
+            _animator.Log.Clear();
+            yield return new WaitForSeconds(0.4f);
+            Assert.IsTrue(_animator.Body.gameObject.activeSelf);
+            CollectionAssert.DoesNotContain(_animator.Calls, "Play:body:10:blink");
+        }
+
+        [UnityTest]
         public IEnumerator State_AddRemove_FadesAndPlays()
         {
             _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
