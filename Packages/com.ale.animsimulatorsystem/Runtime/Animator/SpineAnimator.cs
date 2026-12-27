@@ -125,6 +125,13 @@ namespace Ale.AnimSimulatorSystem
                 trackEntryPlay.MixDuration = maxMixDuration;
 
             ApplyDirectionAndSpeed(trackEntryPlay, animData.isReverse, Mathf.Abs(animData.speed));
+
+            // 刚清掉旧动画又起播的，当场摆好新姿势：本帧的 Update 可能已经过了，会露出一帧初始的附件
+            if (_clearedFrame == Time.frameCount)
+            {
+                skeletonAnimation.Update(0f);
+                skeletonAnimation.LateUpdate();
+            }
             return true;
         }
 
@@ -207,12 +214,16 @@ namespace Ale.AnimSimulatorSystem
             trackEntry.Alpha = Mathf.Clamp01(blendWeight);
         }
 
+        // 最近一次清动画是在哪一帧
+        private int _clearedFrame = -1;
+
         /// <inheritdoc/>
         protected override void ClearRendererAnim(Component rendererParam)
         {
             var skeletonAnimation = AsSkeleton(rendererParam);
             if (!skeletonAnimation || skeletonAnimation.state == null) return;
 
+            _clearedFrame = Time.frameCount;
             // 清除所有轨道动画
             skeletonAnimation.state.ClearTracks();
             // 重置为初始姿势

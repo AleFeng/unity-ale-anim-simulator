@@ -494,6 +494,9 @@ namespace Ale.AnimSimulatorSystem
             ApplyFade(play);
 
             _trackPlay[trackIndex] = play;
+
+            // 刚清掉旧动画又起播的，当场摆好新姿势：LateUpdate 里起播时本帧不再求值，会露出一帧初始姿势
+            if (firstPlayFrame == Time.frameCount) entry.graph.Evaluate(0f);
             return true;
         }
 

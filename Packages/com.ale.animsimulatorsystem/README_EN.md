@@ -597,7 +597,7 @@ The folder paths of background and actor prefabs, anim action players, progress 
   - Right after loading it may not have finished initializing. To wait until it is ready, check `IsInitComplete` or subscribe to `OnInitComplete` (which calls back immediately if already complete).
   - It remains set while temporarily hidden. After `StopAnimSimulator()` it only becomes empty once the UI has faded out and the actor is actually unloaded.
   - Only the `AnimActor` on the **root object** of the actor prefab counts; actors you placed in the scene yourself do not.
-- For actors you load and destroy yourself (not through the manager), call the animation controller's `DestroyAnim(out float delay)` on exit: the models being shown fade out together, and you destroy the object after `delay` seconds. A return of `false` means there is nothing to fade out and you can destroy it right away. If you changed `PlaybackRate`, divide the wait time by it yourself.
+- For actors you load and destroy yourself (not through the manager), call the animation controller's `DestroyAnim(out float delay)` on exit: the models being shown fade out together, and you destroy the object after `delay` seconds. A return of `false` means there is nothing to fade out (for example, the actor was only just instantiated and has not appeared yet) and you can destroy it right away. To keep using the actor instead of destroying it, just add or switch states again. If you changed `PlaybackRate`, divide the wait time by it yourself.
 
 ### Input
 

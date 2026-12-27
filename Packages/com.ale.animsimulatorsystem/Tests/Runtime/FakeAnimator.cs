@@ -51,12 +51,15 @@ namespace Ale.AnimSimulatorSystem.Tests
         public static FakeAnimator Create(params FAnimStateData[] states) => Create(false, states);
 
         /// <summary>同上，另可指定是否「初始化时显示」。</summary>
-        public static FakeAnimator Create(bool isDisplayOnInit, params FAnimStateData[] states)
+        public static FakeAnimator Create(bool isDisplayOnInit, params FAnimStateData[] states) => Create(isDisplayOnInit, false, states);
+
+        /// <summary>同上，另可指定默认渲染器是不是与动画组件同体（同体的不能停用）。</summary>
+        public static FakeAnimator Create(bool isDisplayOnInit, bool isBodySelf, params FAnimStateData[] states)
         {
             var go = new GameObject("FakeActor");
             go.SetActive(false);
-            var body = NewRenderer("body");
-            body.transform.SetParent(go.transform);
+            var body = isBodySelf ? go.transform : NewRenderer("body");
+            if (!isBodySelf) body.transform.SetParent(go.transform);
             foreach (var state in states)
                 if (state.renderer) state.renderer.transform.SetParent(go.transform);
 

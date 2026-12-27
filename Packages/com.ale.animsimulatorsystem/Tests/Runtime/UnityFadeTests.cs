@@ -543,6 +543,35 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(0f, X, 0.001f, "再出现时就是新动画的姿势");
         }
 
+        // 要清动画的淡出途中又淡入并起播：角色还看得见，不能露出初始姿势
+        [UnityTest]
+        public IEnumerator FadeOutReversed_NeverShowsSetupPose()
+        {
+            AddClip("a", 10f, 10f);
+            AddClip("b", 20f, 20f);
+            yield return Activate(EUnityAlphaMode.SpriteRenderer);
+            Play("a");
+            yield return new WaitForSecondsRealtime(0.2f);
+            Assert.AreEqual(10f, X, 0.001f);
+
+            Set(_animator, "animFadeDuration", 1f);
+            _animator.FadeAnimator(false);
+            yield return new WaitForSecondsRealtime(0.1f);
+            float alpha = _sprite.color.a;
+            Assert.That(alpha, Is.GreaterThan(0f).And.LessThan(1f));
+
+            _animator.FadeAnimator(true);
+            Play("b");
+            Assert.AreEqual(20f, X, 0.001f, "在 LateUpdate 里起播的，本帧就按这个姿势画出来");
+            Assert.AreEqual(alpha, _sprite.color.a, 0.001f);
+            for (int i = 0; i < 5; i++)
+            {
+                yield return null;
+                Assert.AreEqual(20f, X, 0.001f);
+                Assert.GreaterOrEqual(_sprite.color.a, alpha);
+            }
+        }
+
         [UnityTest]
         public IEnumerator SpriteSwap_SwitchesOnce_NeverShowsSetupOrBlank()
         {

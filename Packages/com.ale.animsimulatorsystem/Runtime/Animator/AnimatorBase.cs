@@ -375,6 +375,14 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
+            // 退场后又重新使用：退场前的状态都不算了，否则它们还占着渲染器，新加的不会淡入
+            if (_isExited)
+            {
+                _isExited = false;
+                foreach (var stateOld in _listStateCurrent.ToArray())
+                    RemoveAnimState(stateOld);
+            }
+
             // 如果状态已存在，则不处理
             if (_listStateCurrent.Contains(state)) return;
 
@@ -416,12 +424,8 @@ namespace Ale.AnimSimulatorSystem
                 else
                 {
                     // 旧状态的淡出收尾会清动画，提前到现在清，免得把之后播的也清掉。透明度照样接着淡
-                    if (!_hiddenRenderers.Contains(rendererComp) && _dicRendererFadeHandle.TryGetValue(rendererComp, out var handleFade))
-                    {
-                        handleFade.Kill();
-                        ClearRenderer(rendererComp);
+                    if (!_hiddenRenderers.Contains(rendererComp) && _dicRendererFadeHandle.ContainsKey(rendererComp))
                         FadeAnimator(false, rendererComp, clearAnimOnFadeOut: false);
-                    }
                     _waitingRenderers.Add(rendererComp);
                 }
             }
@@ -1093,8 +1097,11 @@ namespace Ale.AnimSimulatorSystem
         private readonly Dictionary<Component, ToolkitTweenHandle> _dicRendererFadeHandle =
             new Dictionary<Component, ToolkitTweenHandle>();
 
+        // 最近一次淡出走完时要清动画的渲染器
+        private readonly HashSet<Component> _clearingRenderers = new HashSet<Component>();
+
         /// <summary>
-        /// 淡入/淡出渲染器（补间其整体透明度）。
+        /// 淡入/淡出渲染器（补间其整体透明度）。途中反过来的，从当时的透明度接着走，时长不变。
         /// </summary>
         /// <param name="isFadeIn">是否为淡入</param>
         /// <param name="rendererParam">目标渲染器，为空时使用默认渲染器</param>
@@ -1106,24 +1113,36 @@ namespace Ale.AnimSimulatorSystem
             if (!rendererParam) rendererParam = DefaultRenderer;
             if (!rendererParam) return;
 
+            // 被打断的淡出原本要清动画：当场清掉，免得旧动画留到之后。
+            // 赶在取旧句柄之前：清动画会触发后端自己的事件，那里可能又登记了新的一次
+            bool isClearing = _clearingRenderers.Remove(rendererParam) && _dicRendererFadeHandle.ContainsKey(rendererParam);
+            if (isClearing && (isFadeIn || !clearAnimOnFadeOut))
+            {
+                ClearRenderer(rendererParam);
+                // 走完的淡出会停用物体，挂在下面的动作播放器随之收尾。被打断的不停用，动画却没了，要替它们收尾
+                if (CanDeactivateRenderer(rendererParam))
+                    foreach (var player in rendererParam.GetComponentsInChildren<AnimActionPlayer>())
+                        player.StopCurrentAnimAction();
+            }
+
             if (_dicRendererFadeHandle.TryGetValue(rendererParam, out var handleFadeCur))
             {
-                // 本来就在淡出的，从现在的透明度接着淡，免得突然消失。收尾由新的这次做
-                if (!isFadeIn && clearAnimOnFadeOut && !_shownRenderers.Contains(rendererParam))
-                    handleFadeCur.Kill();
-                // 其余的立刻完成：其完成回调会同步执行并把自己从表中移除。必须在 SetActive(true) 之前——
-                // 旧的淡出回调里带着 SetActive(false)，顺序反了会把刚激活的对象又关掉。
-                else
-                    handleFadeCur.Complete();
+                // 已经在淡入又要淡入的，直接到全显
+                if (isFadeIn && _shownRenderers.Contains(rendererParam)) handleFadeCur.Complete();
+                // 其余的从现在的透明度接着走，收尾由新的这次做
+                else handleFadeCur.Kill();
             }
 
             if (isFadeIn) _shownRenderers.Add(rendererParam);
             else _shownRenderers.Remove(rendererParam);
+            if (!isFadeIn && clearAnimOnFadeOut) _clearingRenderers.Add(rendererParam);
             _hiddenRenderers.Remove(rendererParam);
             bool isWaiting = isFadeIn && _waitingRenderers.Remove(rendererParam);
             // 外部直接淡入的，也算恢复显示了
             bool isHidingEnd = isFadeIn && _isHiding;
             if (isHidingEnd) _isHiding = false;
+            // 退场后又直接淡入的，不算退场了
+            if (isFadeIn) _isExited = false;
 
             // 如果是淡入，确保对象是激活状态
             if (isFadeIn)
@@ -1264,13 +1283,18 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 销毁动画：淡出正在显示的全部渲染器，并给出需要等待的延迟时间（秒，按原速计，未除以 <see cref="PlaybackRate"/>）。
         /// </summary>
-        /// <returns>是否需要等待。没有任何渲染器时为 false，延迟为 -1。</returns>
+        /// <returns>是否需要等待。没有任何渲染器，或者还没 <c>Start</c>、画面上什么都没有时为 false，延迟为 -1。</returns>
         public bool DestroyAnim(out float delay)
         {
             delay = -1f;
 
-            // 默认渲染器没在显示也算上：淡出的收尾会清掉它的动画
-            var renderers = new HashSet<Component>(_shownRenderers) { DefaultRenderer };
+            // 还没应用的初始状态不要了，否则 Start 时又会冒出来
+            if (_isStateReady) _isExited = true;
+            else _statesBeforeStart = new List<string>();
+
+            var renderers = new HashSet<Component>(_shownRenderers);
+            // 默认渲染器没在显示也算上：淡出的收尾会清掉它的动画。还没 Start 的，只在有东西正淡出时才要等
+            if (_isStateReady || _dicRendererFadeHandle.Count > 0) renderers.Add(DefaultRenderer);
             renderers.RemoveWhere(x => !x);
             if (renderers.Count == 0) return false;
 
@@ -1283,10 +1307,21 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
 
+        // 已经退场。之后再加状态时，先丢掉退场前的
+        private bool _isExited;
+
         /// <summary>清除某个渲染器上的全部动画（含循环间隔调度）。</summary>
         private void ClearRenderer(Component rendererParam)
         {
             if (rendererParam) ClearRendererAnim(rendererParam);
+            // 播放记录一起清，否则之后在同一轨道上播完别的，又会把清掉的恢复出来
+            foreach (var kv in _trackToRenderer)
+            {
+                if (kv.Value != rendererParam) continue;
+                _dicTrackToAnimNameLooping.Remove(kv.Key);
+                _trackToAnimDataListPlayingMap.Remove(kv.Key);
+                _trackToPlayToken.Remove(kv.Key);
+            }
             // 清除所有正在运行的 循环随机间隔调度
             StopLoopIntervalScheduleAll(rendererParam);
         }
@@ -1297,6 +1332,7 @@ namespace Ale.AnimSimulatorSystem
             // 移除所有状态
             _listStateCurrent.Clear();
             _statesBeforeStart = null;
+            _isExited = false;
             _waitingRenderers.Clear();
 
             // 清除所有 挂起中的 起播延时 与 单次完成计时
@@ -1371,6 +1407,7 @@ namespace Ale.AnimSimulatorSystem
                 _trackToRenderer.Remove(dead);
 
             _shownRenderers.RemoveWhere(x => !x);
+            _clearingRenderers.RemoveWhere(x => !x);
 
             _prunedRendererScratch.Clear();
             _prunedTrackScratch.Clear();
