@@ -1141,12 +1141,10 @@ namespace Ale.AnimSimulatorSystem
                 EToolkitEase.Linear,
                 onComplete: () =>
                 {
-                    // 目标已被销毁，直接移除记录并返回
-                    if (!rendererParam)
-                    {
-                        _dicRendererFadeHandle.Remove(rendererParam);
-                        return;
-                    }
+                    // 移除记录。要赶在停用物体之前：物体上的 OnDisable 里可能又改状态，登记了新的一次
+                    _dicRendererFadeHandle.Remove(rendererParam);
+                    // 目标已被销毁
+                    if (!rendererParam) return;
                     // 立刻设置为目标透明度
                     SetRendererAlpha(rendererParam, targetAlpha);
                     // 如果是淡出，禁用对象
@@ -1158,9 +1156,6 @@ namespace Ale.AnimSimulatorSystem
                         // 与本组件同体的渲染器不能禁用，否则会把本组件一起停掉——见 CanDeactivateRenderer。
                         if (rendererParam && CanDeactivateRenderer(rendererParam)) rendererParam.gameObject.SetActive(false);
                     }
-
-                    // 移除记录
-                    _dicRendererFadeHandle.Remove(rendererParam);
                 },
                 owner: this));
 
@@ -1220,7 +1215,9 @@ namespace Ale.AnimSimulatorSystem
                 if (_shownRenderers.Count > 0) return;
                 foreach (var kv in _dicRendererUsageCount)
                     if (kv.Key && kv.Value > 0) renderers.Add(kv.Key);
-                if (_dicRendererUsageCount.Count == 0) renderers.Add(DefaultRenderer);
+                // 初始状态还没应用的，由它决定显示哪个
+                bool isStateComing = !_isStateReady && (_statesBeforeStart?.Count ?? stateInitList.Length) > 0;
+                if (_dicRendererUsageCount.Count == 0 && !isStateComing) renderers.Add(DefaultRenderer);
             }
 
             foreach (var rendererComp in renderers)

@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 这样装的是 `main` 的最新提交。**要固定版本，把 `#<tag>` 加在整条 URL 的最末尾**（必须在 `?path=` 之后）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.14.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.15.0
 ```
 
 可用的 tag 见 [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases)。
@@ -193,7 +193,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 下面是最短路径的使用流程，**完整的配置说明与排错见 [详细文档](#-详细文档)**。想直接看成品，按上面的步骤导入 Demo 打开示例场景即可。
 
 ### 1. 启用动画后端
-打开欢迎窗口（`Tools > Ale Toolkit > Anim Simulator System > Welcome`），在「动画后端」区勾上 `ASS_SPINE`、`ASS_LIVE2D` 或 `ASS_UNITY_ANIM`，等 Unity 重新编译。前两者会显示对应运行时的安装状态，未检测到时勾选会先弹确认；`ASS_UNITY_ANIM` 是引擎内置，没有安装状态一说。
+打开欢迎窗口（`Tools > Ale Toolkit > Anim Simulator System > Welcome`），在「插件支持（编译宏）」区勾上 `ASS_SPINE`、`ASS_LIVE2D` 或 `ASS_UNITY_ANIM`，等 Unity 重新编译。前两者会显示对应运行时的安装状态，未检测到时勾选会先弹确认；`ASS_UNITY_ANIM` 是引擎内置，没有安装状态一说。
 
 ### 2. 创建配置资产
 ```
@@ -201,7 +201,7 @@ Project 面板右键 > Create > Ale > AnimSimulator System > AnimSimulator Confi
 ```
 （或在欢迎窗口点击「创建配置资产」；也可以直接从 Demo 的 `Config/AnimSimulatorConfig` 复制一份来改。）
 
-创建后先把两个资源文件夹路径改成自己工程的路径——**只有放在这两个文件夹里的预制体才能被加载**，路径以 `Assets` 开头、以 `/` 结尾：
+创建后先把两个资源文件夹路径改成自己工程的——**只有放在这两个文件夹里的预制体才能被加载**。填的是 Addressable 地址的前缀，以 `/` 结尾；文件夹要先登记进 Addressables，登记时没改过地址的话，前缀就是它以 `Assets` 开头的路径：
 
 - `ActorAddressableFolder`：角色，例如 `Assets/ProductAssets/AnimSimulator/Actors/`
 - `BackgroundAddressableFolder`：背景，例如 `Assets/ProductAssets/AnimSimulator/Backgrounds/`
@@ -256,7 +256,7 @@ AnimSimulatorManager.Instance.StopAnimSimulator();
 Tools > Ale Toolkit > Anim Simulator System > Welcome
 ```
 
-页眉之下自上而下：**「打开 Ale Toolkit 设置」跳转**、**快捷操作**（创建配置资产 / 查看使用文档，后者按界面语言打开中、英、日版）、**演示样例**（[登记样例到 Addressables]，启用了 `ATK_ADDRESSABLE` 且装了 Addressables 时才出现）、**动画后端**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` 一键开关，前两者实时检测对应运行时是否已安装）、**启动时自动显示**。
+页眉之下自上而下：**「打开 Ale Toolkit 设置」跳转**、**快捷操作**（创建配置资产 / 查看使用文档，后者按界面语言打开中、英、日版）、**演示样例**（[登记样例到 Addressables]，启用了 `ATK_ADDRESSABLE` 且装了 Addressables 时才出现）、**插件支持（编译宏）**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` 一键开关，前两者实时检测对应运行时是否已安装）、**启动时自动显示**。
 
 > **界面语言与 `ATK_*` 可选依赖宏是项目级全局设定，统一在 Ale Toolkit 欢迎窗口（`Tools > Ale Toolkit > Welcome`）配置。** 本窗口顶部提供跳转按钮。语言切换仅影响编辑器界面文案，与运行时内容本地化无关。
 

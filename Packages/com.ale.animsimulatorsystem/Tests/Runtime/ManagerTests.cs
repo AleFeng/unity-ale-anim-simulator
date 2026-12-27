@@ -226,6 +226,10 @@ namespace Ale.AnimSimulatorSystem.Tests
             Link(idle, open, "TriggerListOpen");
             Link(open, idle, "TriggerListClose");
             Link(open, hidden, "TriggerFadeOut");
+            var tip = machine.AddState("Tip");
+            Link(idle, tip, "TriggerTipOnly");
+            Link(tip, idle, "TriggerListClose");
+            Link(tip, hidden, "TriggerFadeOut");
 
             var template = NewRect("ActionList", _templates.transform);
             var animator = template.gameObject.AddComponent<Animator>();
@@ -239,7 +243,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         private string ListState()
         {
             var info = _manager.GetComponentInChildren<UIAnimActionList>().GetComponent<Animator>().GetCurrentAnimatorStateInfo(0);
-            return new[] { "Hidden", "Idle", "Open" }.First(x => info.IsName(x));
+            return new[] { "Hidden", "Idle", "Open", "Tip" }.First(x => info.IsName(x));
         }
 
         // 角色自己摆在场景里的，播放器登记时画布还没激活
@@ -1322,6 +1326,42 @@ namespace Ale.AnimSimulatorSystem.Tests
             Click();
             Assert.AreEqual(isOperable ? 2 : 1, _started.Count);
             Assert.AreEqual(120f, Exp);
+        }
+
+        // 平时不铺开列表的随机播放器：没挑就作废，光标还停在上面，提示圈回到悬停时的样子
+        [UnityTest]
+        public IEnumerator Select_GivenUpOnRandomPlayer_TipStaysHovered()
+        {
+            yield return CreateSelectScene(EAnimActionPlayerType.Random, _ => { });
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+            Assert.AreEqual("Tip", ListState());
+
+            _manager.LoadData(_manager.SaveData());
+            yield return Frames(5);
+            Assert.AreEqual("Tip", ListState());
+        }
+
+        // 完成回调里接着让玩家挑，而动作正是被「隐藏」停掉的：这次等待也作废
+        [UnityTest]
+        public IEnumerator Select_InCompleteCallbackOfHide_GivenUp()
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.Operate, x => player = x);
+            PointAt(Vector3.zero);
+            int picked = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order,
+                x => x.PlayAnimActionByType(EAnimActionSelectType.Select, null, _ => picked++));
+            Assert.AreEqual(1, _started.Count);
+
+            _manager.StopAnimSimulator(false);
+            Assert.IsFalse(player.IsSelecting);
+            yield return new WaitForSeconds(FadeTime);
+            _manager.StartAnimSimulator();
+            yield return Frames(3);
+            Click();
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(0, picked);
         }
 
         // 「开始」的回调里又让玩家挑一次：列表留着，再挑的那条照样算数

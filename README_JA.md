@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 この方法では `main` の最新コミットが入ります。**バージョンを固定するには、URL 全体のいちばん末尾に `#<tag>` を付けます**（必ず `?path=` の後ろに置いてください）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.14.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.15.0
 ```
 
 利用できるタグは [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases) をご覧ください。
@@ -193,7 +193,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 以下は最短の使い方です。**詳しい設定の説明とトラブルシューティングは[詳細ドキュメント](#-詳細ドキュメント)をご覧ください**。完成品をすぐ見たい場合は、上の手順で Demo をインポートしてサンプルシーンを開いてください。
 
 ### 1. アニメーションバックエンドを有効にする
-ウェルカムウィンドウ（`Tools > Ale Toolkit > Anim Simulator System > Welcome`）を開き、「アニメーションバックエンド」欄で `ASS_SPINE`・`ASS_LIVE2D`・`ASS_UNITY_ANIM` のいずれかにチェックを入れ、Unity の再コンパイルを待ちます。前の 2 つは対応するランタイムのインストール状態が表示され、検出できない状態でチェックすると先に確認が出ます。`ASS_UNITY_ANIM` はエンジン内蔵なので、インストール状態はありません。
+ウェルカムウィンドウ（`Tools > Ale Toolkit > Anim Simulator System > Welcome`）を開き、「プラグインサポート（マクロ）」欄で `ASS_SPINE`・`ASS_LIVE2D`・`ASS_UNITY_ANIM` のいずれかにチェックを入れ、Unity の再コンパイルを待ちます。前の 2 つは対応するランタイムのインストール状態が表示され、検出できない状態でチェックすると先に確認が出ます。`ASS_UNITY_ANIM` はエンジン内蔵なので、インストール状態はありません。
 
 ### 2. 設定アセットを作成する
 ```
@@ -201,7 +201,7 @@ Project パネルで右クリック > Create > Ale > AnimSimulator System > Anim
 ```
 （ウェルカムウィンドウの「設定アセットを作成」をクリックしても作れます。Demo の `Config/AnimSimulatorConfig` をコピーして編集してもかまいません。）
 
-作成したら、まず 2 つのアセットフォルダーのパスを自分のプロジェクトのパスに変えてください —— **この 2 つのフォルダーに置いたプレハブだけが読み込めます**。パスは `Assets` で始まり `/` で終わります：
+作成したら、まず 2 つのアセットフォルダーのパスを自分のプロジェクトのものに変えてください —— **この 2 つのフォルダーに置いたプレハブだけが読み込めます**。入力するのは Addressable アドレスの接頭辞で、`/` で終わります。フォルダーは先に Addressables に登録しておく必要があり、登録時にアドレスを変えていなければ、接頭辞は `Assets` で始まるフォルダーのパスです：
 
 - `ActorAddressableFolder`：キャラクター。例：`Assets/ProductAssets/AnimSimulator/Actors/`
 - `BackgroundAddressableFolder`：背景。例：`Assets/ProductAssets/AnimSimulator/Backgrounds/`
@@ -250,13 +250,13 @@ AnimSimulatorManager.Instance.StopAnimSimulator();
 > 例のプログレスバー名は Demo の `AnimSimulatorConfig` のものです。自分で設定した名前に置き換えてください。**名前が見つからない場合は必ず失敗と判定されます**（黙って成功扱いにはしません）。打ち間違いにははっきりした警告が出ます。
 
 ## 🖥️ ウェルカムウィンドウ
-プラグインの入口をまとめたパネルで、アニメーションバックエンドのマクロ切り替えといくつかのショートカットがあります。Unity のセッションで最初の 1 回だけ自動で表示されます（フッターの「起動時に表示」をオフにできます）。いつでも手動で開けます：
+プラグインの入口をまとめたパネルで、アニメーションバックエンドのマクロ切り替えといくつかのショートカットがあります。Unity のセッションで最初の 1 回だけ自動で表示されます（フッターの「起動時に自動表示」をオフにできます）。いつでも手動で開けます：
 
 ```
 Tools > Ale Toolkit > Anim Simulator System > Welcome
 ```
 
-ヘッダーの下は上から順に：**「Ale Toolkit 設定を開く」へのリンク**、**クイック操作**（設定アセットを作成 / 使用ドキュメントを見る。後者は画面の言語に合わせて中国語版・英語版・日本語版を開きます）、**デモサンプル**（[サンプルを Addressables に登録]。`ATK_ADDRESSABLE` が有効で Addressables がインストール済みの場合のみ表示）、**アニメーションバックエンド**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` のワンクリック切り替え。前の 2 つは対応するランタイムがインストール済みかをその場で確認します）、**起動時に表示**。
+ヘッダーの下は上から順に：**「Ale Toolkit 設定を開く」へのリンク**、**クイック操作**（設定アセットを作成 / 使用ドキュメントを見る。後者は画面の言語に合わせて中国語版・英語版・日本語版を開きます）、**デモサンプル**（[サンプルを Addressables に登録]。`ATK_ADDRESSABLE` が有効で Addressables がインストール済みの場合のみ表示）、**プラグインサポート（マクロ）**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` のワンクリック切り替え。前の 2 つは対応するランタイムがインストール済みかをその場で確認します）、**起動時に自動表示**。
 
 > **画面の言語と任意依存の `ATK_*` マクロはプロジェクト全体の設定で、Ale Toolkit のウェルカムウィンドウ（`Tools > Ale Toolkit > Welcome`）で設定します。** このウィンドウの上部に移動ボタンがあります。言語の切り替えはエディターの画面の文言にだけ影響し、ランタイムコンテンツのローカライズとは関係ありません。
 

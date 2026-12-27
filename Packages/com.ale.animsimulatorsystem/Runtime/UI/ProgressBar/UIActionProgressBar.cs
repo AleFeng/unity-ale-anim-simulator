@@ -182,9 +182,10 @@ namespace Ale.AnimSimulatorSystem
 
             // 消耗值最大且可播放的 动画动作播放配置
             bool canPlay = GetAnimActionConfigMaxConsumeCanPlay(out var actionPlayConfig, EAnimActionPlayType.Auto);
+            AnimActionPlayer animActionPlayer = null;
             if (canPlay)
             {
-                if (!manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out var animActionPlayer)) return;
+                if (!manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out animActionPlayer)) return;
                 // 全锁着的不逐帧判定
                 if (animActionPlayer == _autoPlayLockedPlayer) return;
                 if (animActionPlayer.GetAnimActionsMeetConditions().Count == 0)
@@ -204,8 +205,9 @@ namespace Ale.AnimSimulatorSystem
             PlayAnimAction(actionPlayConfig);
             // 进度没有减少（消耗配成 0，或动作又加回来了）时不接着触发，否则会没完没了地连播
             if (loadVersion == _loadVersion && ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
-            // 没播成，而且被顶掉的动作在完成回调里结束了模拟器：留到重新开始后
-            if (_autoPlayRetryTime > 0f && !manager.IsAnimSimulatorStarted) _isAutoPlayPending = true;
+            // 没播成，而且被顶掉的动作在完成回调里结束了模拟器，或换了角色：留到重新开始、新角色出现后
+            if (_autoPlayRetryTime > 0f && !(manager.IsAnimSimulatorStarted && animActionPlayer && animActionPlayer.isActiveAndEnabled))
+                _isAutoPlayPending = true;
         }
         #endregion
 

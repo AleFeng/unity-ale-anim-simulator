@@ -502,6 +502,37 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(10f, Value("exp"));
         }
 
+        // 循环动作被自动触发顶掉、它的完成回调里换了角色：不能在正要销毁的旧角色上起播，白扣进度
+        [UnityTest]
+        public IEnumerator SwitchActor_InReplacedCallback_AutoWaitsForNewActor()
+        {
+            _config.actionProgressBarConfigs = new[] { OnceBar("exp") };
+            _loader.CreatePrefab = () =>
+            {
+                var go = CreateActorPrefab();
+                var loop = Action("loop");
+                loop.isLoop = true;
+                FakeActionPlayer.Create(go.GetComponent<FakeAnimator>(), loop);
+                return go;
+            };
+            Restart();
+            _manager.StartAnimSimulatorWithParam("A");
+            yield return Frames(3);
+            _loader.IsSync = false;
+
+            _manager.GetComponentInChildren<AnimActionPlayer>()
+                .PlayAnimActionByType(EAnimActionSelectType.Order, _ => _manager.StartAnimSimulatorWithParam("B"));
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _loader.Requests.Count > 1);
+            yield return Frames(3);
+            CollectionAssert.AreEqual(new[] { "loop" }, _started);
+            Assert.AreEqual(60f, Value("exp"));
+
+            _loader.Complete(_loader.Requests.Count - 1);
+            yield return WaitUntil(() => _started.Count > 1);
+            Assert.AreEqual(10f, Value("exp"));
+        }
+
         [UnityTest]
         public IEnumerator SwitchActor_AndBack_KeepsClothes()
         {

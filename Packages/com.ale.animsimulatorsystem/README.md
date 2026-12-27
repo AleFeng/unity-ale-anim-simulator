@@ -207,7 +207,7 @@
   - 返回到 场景中，点击 AnimSimulatorManager 物体，在Inspector面板中的 Test Actor Name(测试角色名称)栏中，填写之前制作的 Actors文件夹中的 角色预制体的名称，因为放置在文件夹中，所以需要填写文件夹名称+预制体名称，例如 "Actor_Test_1/Actor_Test_1"。
     ![alt text](Docs~/image-68.webp)
   - 点击上方最左边的[开始]按钮，运行游戏。在Game面板中，动画动作播放器的位置 会显示一个 白色的提示圈，当光标移到 提示圈范围内时，会显示 配置的动画动作列表。
-  - 通过鼠标的滚轮，可以在 动画动作列表中 进行切换。切换到列表的最上方，就会显示出 刚配置的动画动作，鼠标单击 就可以触发这个动画动作的播放。
+  - 通过鼠标的滚轮，可以在 动画动作列表中 进行切换。切换到列表的最下方，就会显示出 刚配置的动画动作，鼠标单击 就可以触发这个动画动作的播放。
 
 # 资源导入
 
@@ -639,11 +639,9 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - 建议将新制作的UI预制体，放置在 Assets/ProductAssets/AnimSimulator/UI/ 文件夹中，进行分类整理。
   - 建议直接复制整个AnimActionList文件夹，因为UI预制体通常还会制作 UI动画、特效等相关的资源文件，这样能够保持UI预制体的 相关资源文件的完整性。
 
-![alt text](Docs~/image-74.webp)
-
 - 在复制出来的新的UI预制体上，进行修改来完成UI样式的替换。例如，替换图片、调整排版、修改动画效果等。
   - 单个 动画动作的条目UI，是制作在 UIAnimActionListBox 预制体中的，需要在这个预制体上进行修改。
-  - 之后，将 UIAnimActionListBox预制体，配置在 UIAnimActionList预制体的CircularScrollingList组件上，挂载到 Box Prefab栏中，并点击下方的 [Generate Boxes And Arrange]按钮，应用修改的设置。
+  - 之后，将 UIAnimActionListBox预制体，配置在 UIAnimActionList预制体的 `CircularScrollingList` 物体上，挂载到 `UIAnimActionScrollList` 组件的 Cell Prefab 栏中。各项参数的说明，见 [动画动作列表UI 制作与排错](#动画动作列表ui-制作与排错)。
 
 ## 动画角色皮肤组 配置
 
@@ -661,7 +659,6 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - UI Anim Actor Skin Group Tab Prefab：动画角色皮肤组标签的 UI预制体。所有的Tab标签 都会根据 [角色的皮肤组配置](#皮肤组) 并使用这个预制体来自动生成。可以替换这个UI预制体，来修改UI样式。
   - UI Anim Actor Skin Group Tab Root：动画角色皮肤组标签的根物体。指定 Ui Anim Actor Skin Group List预制体中的一个子物体，自动生成的 Tab标签 就会放置在这个物体下。可以调整这个物体的位置、排版等，来修改UI样式。
   - Scrolling List Skin Group：动画角色皮肤组的 滚动列表组件。通常不需要修改。
-  - Ui Anim Actor Skin List Bank：动画角色皮肤组的 滚动列表数据。通常不需要修改。
 
 ![alt text](Docs~/image-2.webp)
 
@@ -675,34 +672,13 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Go Is Unselected：未选中状态的标记物体。当Tab标签未被选中时，这个物体会被激活显示。
   - Btn Skin Group Tab：皮肤组标签的按钮。通常不需要替换。可以调整这个按钮组件的大小、位置等，来修改按钮的可点击范围。
 
-![alt text](Docs~/image-3.webp)
-
-- Circular Scrolling List组件，是动画角色皮肤组的 滚动列表组件。
-  - ScrollingListSkinGroup物体上，挂载了 Circular Scrolling List组件。可以在这个组件上，替换 Box Prefab(单个皮肤选项的 UI预制体)，来修改 UI样式。调整 列表的 排版、方向、滚动效果等。
-  - Box Prefab：单个 皮肤选项的 UI预制体。可以替换成 自己制作的 UI预制体，来修改单个皮肤选项的 UI样式。
+- UI Anim Actor Skin Scroll List组件，是动画角色皮肤组的 滚动列表组件，挂在 ScrollingListSkinGroup物体上。
+  - Cell Prefab：单个 皮肤选项的 UI预制体。可以替换成 自己制作的 UI预制体，来修改单个皮肤选项的 UI样式。格子由列表按需生成，不用预先摆进 Content。
     - 建议直接从 UIAnimActorSkinBox预制体进行复制，再修改UI样式。
-  - Num Of Boxes：UI预制体的数量。列表中显示的 皮肤选项UI预制体的数量，根据 UI排版的需要，来调整数量。
-  - Generate Boxes And Arrange 按钮：生成并排列UI预制体。修改了 Box Prefab 与 Num Of Boxes参数后，需要点击这个按钮，来生成新的UI预制体，并按照设置进行排列。
-  - List Type：列表类型。列表的滚动循环类型。
-    - Linear：线性。列表滚动到末尾时，就无法继续滚动了，只能反向滚动回去。
-    - Circular：循环。列表滚动到末尾时，会继续滚动回到开头，形成一个循环的滚动列表。
-  - Direction：滚动方向。
-    - Horizontal：水平。列表在水平方向上 进行滚动。
-    - Vertical：垂直。列表在垂直方向上 进行滚动。
-  - Control Mode：控制模式。列表的滚动控制方式。
-    - Nothing：无。列表不接受任何输入，无法进行滚动。
-    - Everything：全部。列表接受所有输入，可以通过鼠标、触摸等方式进行滚动。
-    - Pointer：鼠标或指针的操作，可以通过 鼠标拖拽 来进行滚动。
-    - Mouse Wheel：鼠标滚轮。鼠标滚轮的操作，可以通过 鼠标滚轮 来进行滚动。
-  - Box Density：UI预制体 密度。列表中UI预制体的密度，数值越大，UI预制体之间的间距就越小。
-  - Box Position Curve：UI预制体 位置曲线。修改UI预制体的 排列位置，X轴是在 列表滚动方向上的位置，Y轴是 垂直于滚动方向的位置偏移。
-    - 例如，将曲线调整成 波浪形，就可以让UI预制体在滚动时，呈现出波浪形的 排列效果。
-  - Box Scale Curve：UI预制体 缩放曲线。修改UI预制体的缩放，X轴是在 列表滚动方向上的位置，Y轴是缩放的倍数。
-    - 例如，将曲线调整成 拱门形，就可以让UI预制体在滚动时，呈现出中间大，两端小的拱门形的 缩放效果。
-  - Box Velocity Curve：UI预制体 释放速度曲线。修改UI预制体的 释放滚动速度，X轴是持续时间(秒)，Y轴是速度的倍数。
-    - 例如，将曲线调整成 先快后慢的形状，在鼠标拖拽 并向上甩动列表，在释放鼠标后，列表会先以指定速度(Y轴)滚动一段时间，并在指定持续时间(X轴)内，逐渐减速，直到停止。
-  - Box Movement Curve：UI预制体 移动曲线。修改UI预制体的 移动方式，X轴是持续时间(秒)，Y轴是 滚动方向上的位置。
-    - 例如，将曲线调整成 先降后升的形状，在鼠标滚轮 向下滚动列表，在持续时间内，列表会先向上(反方向)滚动一小段距离，再向下滚动到目标位置，形成一个先退后进的移动效果。
+  - Row Pitch Scale：行距倍率。行距 = 格子高度 × 倍率，默认为 1，逐行紧贴；大于 1 拉开间隙。
+  - Reverse Content Order：倒序排布。勾选后第一个皮肤在最下方。默认不勾选。
+  - Reverse Scroll Direction：反向滚轮。只影响鼠标滚轮，不影响拖拽。默认不勾选。
+  - 滚动的惯性、回弹等手感，在同一物体的 Unity 原生 `ScrollRect` 组件上调整。
 
 ![alt text](Docs~/image-4.webp)
 
@@ -803,7 +779,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 - UI Action Progress Bar组件，是动作进度条UI预制体中的 核心组件。
   - Txt Name：文本组件，名称（`TMP_Text`）。通常不需要修改。点击已配置的内容，就可以在Hierarchy面板中，快速选中这个物体。直接修改 文本的排版、颜色、大小等，来修改UI样式。显示的文本内容，会根据 [动作进度条 配置](#动作进度条-配置) 的 Ui Display Name(显示名称)进行替换。
-  - Slider Progress：进度滑条组件。通常不需要修改。直接修改 滑条的大小、位置、排版等，来修改UI样式。滑条的填充量，会根据 当前进度值/Progress Value Required(进度值要求) 的比例进行填充。
+  - Slider Progress：进度滑条组件。通常不需要修改。直接修改 滑条的大小、位置、排版等，来修改UI样式。滑条的填充量，会根据 当前进度值/Progress Value Max(进度值上限) 的比例进行填充。
   - Slider Tween Base Duration：滑条数值平滑变化的 持续时间(秒)。当进度值发生变化时，滑条的填充量 会平滑地变化到 新的数值。数值越大，变化就越慢。
   - Button：播放动作的按钮。当 Anim Action Play Type(动画动作播放方式)设置成 Manual(手动)时，这个按钮会被激活显示，玩家需要点击这个按钮，来触发动画动作的播放。可以调整这个按钮组件的大小、位置等，来修改按钮的可点击范围。
 
@@ -1157,14 +1133,14 @@ OperationTip                  ← CanvasGroup + Animator(AC_OperationTip)
 
 | 通路 | 走什么 | 负责什么 |
 |---|---|---|
-| 角色交互 | `AnimSimulatorManager` 的 `ToolkitInputBinder` + **物理射线**（`Physics2D.GetRayIntersection`） | 光标移动、列表的悬停淡入 / 展开、点击 / 拖拽 / 旋转 / 按压驱动动画 |
+| 角色交互 | `AnimSimulatorManager` 的 `ToolkitInputBinder` + **物理射线**（先查 2D 的 `Physics2D.GetRayIntersection`，再查 3D 的 `Physics.Raycast`） | 光标移动、列表的悬停淡入 / 展开、点击 / 拖拽 / 旋转 / 按压驱动动画 |
 | 列表交互 | **UI EventSystem**（`GraphicRaycaster` + `InputSystemUIInputModule`） | 列表滚轮、格子点击 |
 
 角色交互不靠 EventSystem 触发，只向它问一件事：光标是不是停在按钮、滑条这类能操作的界面上（见[界面盖住角色时](#界面盖住角色时)）。所以 EventSystem 一旦坏掉，**悬停展开一切正常，只有列表滚不动、格子点不动**——极易误判成列表本身的问题。检查项：
 
 - EventSystem 上 `InputSystemUIInputModule` 的 `Actions Asset`，以及 `Point` / `Left Click` / `Scroll Wheel` 等动作引用，必须都指向工程内**确实存在**的 `.inputactions` 资产。引用指向一份已被删除的资产时，Inspector 里**看起来仍有名字**（如 `UI/ScrollWheel`），但实际解析为 null，不会有任何报错。
 - 场景里的 `PlayerInput` 若设置了 `UI Input Module`，它会在运行时用**自己的** Actions 覆盖模块的 Actions Asset，并按「动作图名/动作名」重映射引用。**两边应指向同一份资产**，否则重映射可能整体落空、把引用全部洗成 null。
-- Demo 场景就踩过这个坑：模块引用的是一份随 Fs 插件一起消失的 `.inputactions`（GUID 在工程中已不存在），十个动作引用全部解析失败，UI 指针事件一个都产不出来。现已改为与 `PlayerInput` 共用 `Assets/InputSystem_Actions.inputactions`。
+- Demo 场景就踩过这个坑：模块引用的是一份随 Fs 插件一起消失的 `.inputactions`（GUID 在工程中已不存在），十个动作引用全部解析失败，UI 指针事件一个都产不出来。现在模块与 `PlayerInput` 共用样例自带的 `Assets/Input/AnimSimulatorDemoInput.inputactions`。
 
 #### 排错速查
 

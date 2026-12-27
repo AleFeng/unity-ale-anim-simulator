@@ -1034,6 +1034,9 @@ namespace Ale.AnimSimulatorSystem
                 try { animActionPlayer.StopCurrentAnimAction(); }
                 catch (Exception e) { Debug.LogException(e, animActionPlayer); }
             }
+
+            // 完成回调里可能又让玩家挑动作，隐藏了就挑不了
+            if (!_isAnimSimulatorStarted) ReplaceAnimActionPlayer(null);
         }
         #endregion
         #endregion

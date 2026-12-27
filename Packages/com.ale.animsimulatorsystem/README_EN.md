@@ -207,7 +207,7 @@ The detailed configuration methods are explained one by one in the later tutoria
   - Go back to the scene, select the AnimSimulatorManager object, and in the Test Actor Name field of the Inspector enter the name of the actor prefab you made in the Actors folder. Because it is inside a folder, enter folder name + prefab name, for example "Actor_Test_1/Actor_Test_1".
     ![alt text](Docs~/image-68.webp)
   - Click the Play button at the top to run the game. In the Game view, a white tip circle appears where the anim action player is; move the cursor inside the tip circle to show the configured anim action list.
-  - Use the mouse wheel to switch within the anim action list. Scroll to the top of the list to show the anim action you just configured, then click to play it.
+  - Use the mouse wheel to switch within the anim action list. Scroll to the bottom of the list to show the anim action you just configured, then click to play it.
 
 # Importing resources
 
@@ -639,11 +639,9 @@ Settings related to anim action players; here you can replace the UI style of th
   - We suggest putting newly made UI prefabs in the Assets/ProductAssets/AnimSimulator/UI/ folder, organized by category.
   - We suggest copying the whole AnimActionList folder, since a UI prefab usually comes with related resources such as UI animations and effects; this keeps the prefab's related resources complete.
 
-![alt text](Docs~/image-74.webp)
-
 - Replace the UI style by editing the copied new UI prefab: swap images, adjust layout, change animations and so on.
   - The UI of a single anim action entry is made in the UIAnimActionListBox prefab; edit it there.
-  - Then assign the UIAnimActionListBox prefab to the CircularScrollingList component of the UIAnimActionList prefab, in the Box Prefab field, and click the [Generate Boxes And Arrange] button below to apply the changes.
+  - Then assign the UIAnimActionListBox prefab to the Cell Prefab field of the `UIAnimActionScrollList` component, on the `CircularScrollingList` object of the UIAnimActionList prefab. The parameters are explained in [Anim action list UI: building and troubleshooting](#anim-action-list-ui-building-and-troubleshooting).
 
 ## Actor skin group settings
 
@@ -661,7 +659,6 @@ Settings related to actor skin groups; here you can replace the UI style of the 
   - UI Anim Actor Skin Group Tab Prefab: the UI prefab of the actor skin group tab. All tabs are generated from the [actor's skin group configuration](#skin-groups) using this prefab. Replace it to change the UI style.
   - UI Anim Actor Skin Group Tab Root: the root object of the actor skin group tabs. Specifies a child object of the Ui Anim Actor Skin Group List prefab; automatically generated tabs are placed under it. Adjust its position, layout and so on to change the UI style.
   - Scrolling List Skin Group: the scrolling list component of the actor skin group. Usually no change needed.
-  - Ui Anim Actor Skin List Bank: the scrolling list data of the actor skin group. Usually no change needed.
 
 ![alt text](Docs~/image-2.webp)
 
@@ -675,34 +672,13 @@ Settings related to actor skin groups; here you can replace the UI style of the 
   - Go Is Unselected: marker object for the unselected state. Activated when the tab is not selected.
   - Btn Skin Group Tab: the button of the skin group tab. Usually no need to replace it. Adjust the size, position and so on of the button component to change the clickable area.
 
-![alt text](Docs~/image-3.webp)
-
-- The Circular Scrolling List component is the scrolling list component of the actor skin group.
-  - The ScrollingListSkinGroup object carries a Circular Scrolling List component. On it you can replace Box Prefab (the UI prefab of a single skin option) to change the UI style, and adjust the list's layout, direction, scroll effects and so on.
-  - Box Prefab: the UI prefab of a single skin option. Replace it with your own to change the style of a single skin option.
+- The UI Anim Actor Skin Scroll List component is the scrolling list component of the actor skin group, on the ScrollingListSkinGroup object.
+  - Cell Prefab: the UI prefab of a single skin option. Replace it with your own to change the style of a single skin option. The list creates the cells as needed; do not place them in Content beforehand.
     - We suggest copying the UIAnimActorSkinBox prefab and then changing the style.
-  - Num Of Boxes: the number of UI prefabs. The number of skin option UI prefabs shown in the list; adjust it to suit the UI layout.
-  - Generate Boxes And Arrange button: generates and arranges the UI prefabs. After changing Box Prefab or Num Of Boxes, click this button to generate new UI prefabs and arrange them as set.
-  - List Type: the list type, i.e. how the list loops when scrolling.
-    - Linear: linear. Once the list reaches the end it cannot scroll further, only back.
-    - Circular: circular. Once the list reaches the end it continues around to the start, forming a looping list.
-  - Direction: the scroll direction.
-    - Horizontal: horizontal. The list scrolls horizontally.
-    - Vertical: vertical. The list scrolls vertically.
-  - Control Mode: how the list is scrolled.
-    - Nothing: none. The list accepts no input and cannot be scrolled.
-    - Everything: all. The list accepts all input and can be scrolled by mouse, touch and so on.
-    - Pointer: mouse or pointer; scroll by mouse dragging.
-    - Mouse Wheel: mouse wheel; scroll with the mouse wheel.
-  - Box Density: UI prefab density. The density of UI prefabs in the list; the larger the value, the smaller the spacing between them.
-  - Box Position Curve: UI prefab position curve. Changes the arrangement of the UI prefabs; X is the position along the scroll direction, Y is the offset perpendicular to it.
-    - For example, a wave-shaped curve makes the UI prefabs line up in a wave as they scroll.
-  - Box Scale Curve: UI prefab scale curve. Changes the scale of the UI prefabs; X is the position along the scroll direction, Y is the scale factor.
-    - For example, an arch-shaped curve makes the UI prefabs large in the middle and small at both ends as they scroll.
-  - Box Velocity Curve: UI prefab release velocity curve. Changes the release scrolling speed; X is the duration (seconds), Y is the speed multiplier.
-    - For example, with a fast-then-slow curve, dragging and flicking the list upward and releasing the mouse makes it scroll at the given speed (Y) for a while and gradually slow to a stop within the given duration (X).
-  - Box Movement Curve: UI prefab movement curve. Changes how the UI prefabs move; X is the duration (seconds), Y is the position along the scroll direction.
-    - For example, with a dip-then-rise curve, scrolling down with the mouse wheel first moves the list a short way up (the opposite direction) within the duration, then down to the target position, giving a back-then-forward motion.
+  - Row Pitch Scale: the row pitch multiplier. Row pitch = cell height × multiplier. The default 1 puts rows edge to edge; above 1 opens a gap.
+  - Reverse Content Order: reversed order. When ticked, the first skin is at the bottom. Off by default.
+  - Reverse Scroll Direction: reversed wheel. Affects only the mouse wheel, not dragging. Off by default.
+  - Inertia, elasticity and other scroll feel are set on Unity's native `ScrollRect` component on the same object.
 
 ![alt text](Docs~/image-4.webp)
 
@@ -803,7 +779,7 @@ For example, the player can accumulate "happiness" through continuous operations
 
 - The UI Action Progress Bar component is the core component of the action progress bar UI prefab.
   - Txt Name: text component, the name (`TMP_Text`). Usually no change needed. Click the assigned item to quickly select the object in the Hierarchy. Change the text layout, color, size and so on. The text shown is replaced by Ui Display Name of the [action progress bar settings](#action-progress-bar-settings).
-  - Slider Progress: the progress slider component. Usually no change needed. Change the slider's size, position, layout and so on. The fill amount is set by the ratio of current progress value / Progress Value Required.
+  - Slider Progress: the progress slider component. Usually no change needed. Change the slider's size, position, layout and so on. The fill amount is set by the ratio of current progress value / Progress Value Max.
   - Slider Tween Base Duration: the duration (seconds) of the smooth change of the slider value. When the progress changes, the fill moves smoothly to the new value. The larger the value, the slower the change.
   - Button: the button that plays the action. When Anim Action Play Type is Manual, this button is activated and the player has to click it to play the anim action. Adjust the size, position and so on of the button component to change the clickable area.
 
@@ -1157,14 +1133,14 @@ This system has **two independent** input paths; be sure to tell them apart firs
 
 | Path | What it goes through | What it handles |
 |---|---|---|
-| Character interaction | `AnimSimulatorManager`'s `ToolkitInputBinder` + **physics raycasts** (`Physics2D.GetRayIntersection`) | Cursor movement, hover fade-in / unfold of the list, click / drag / rotate / press driving animation |
+| Character interaction | `AnimSimulatorManager`'s `ToolkitInputBinder` + **physics raycasts** (2D first with `Physics2D.GetRayIntersection`, then 3D with `Physics.Raycast`) | Cursor movement, hover fade-in / unfold of the list, click / drag / rotate / press driving animation |
 | List interaction | **UI EventSystem** (`GraphicRaycaster` + `InputSystemUIInputModule`) | List wheel, cell clicks |
 
 Character interaction is not triggered through the EventSystem; it only asks it one thing: whether the cursor is over operable UI such as a button or slider (see [When UI covers the actor](#when-ui-covers-the-actor)). So when the EventSystem is broken, **hover unfolding all works, only the list cannot scroll and cells cannot be clicked** —— easily misjudged as a problem of the list itself. Check:
 
 - The `Actions Asset` of `InputSystemUIInputModule` on the EventSystem and the action references such as `Point` / `Left Click` / `Scroll Wheel` must all point to `.inputactions` assets that **really exist** in the project. When a reference points to a deleted asset, the Inspector **still seems to show a name** (such as `UI/ScrollWheel`), but it actually resolves to null, without any error.
 - If the scene's `PlayerInput` has `UI Input Module` set, it overrides the module's Actions Asset with **its own** Actions at runtime and remaps references by "action map name/action name". **Both should point to the same asset**, otherwise the remapping can fail entirely and wipe all references to null.
-- The Demo scene hit exactly this: the module referenced an `.inputactions` that disappeared together with the Fs plugins (its GUID no longer exists in the project), all ten action references failed to resolve, and not a single UI pointer event was produced. It now shares `Assets/InputSystem_Actions.inputactions` with `PlayerInput`.
+- The Demo scene hit exactly this: the module referenced an `.inputactions` that disappeared together with the Fs plugins (its GUID no longer exists in the project), all ten action references failed to resolve, and not a single UI pointer event was produced. The module and `PlayerInput` now share the sample's own `Assets/Input/AnimSimulatorDemoInput.inputactions`.
 
 #### Troubleshooting table
 

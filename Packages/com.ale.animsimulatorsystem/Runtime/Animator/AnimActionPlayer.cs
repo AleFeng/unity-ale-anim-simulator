@@ -1327,13 +1327,13 @@ namespace Ale.AnimSimulatorSystem
             if (!IsPlayerOperable) _isCanOperate = false;
         }
 
-        /// <summary>光标没离开就不再等了：列表也回到平时悬停时的样子，平时不铺开的收起。</summary>
+        /// <summary>光标没离开就不再等了：列表也回到平时悬停时的样子，本来不接受点击的收起。</summary>
         internal void CancelSelectAndResetList()
         {
             if (!_isSelecting) return;
             CancelSelect();
             var manager = AnimSimulatorManager.Instance;
-            if (manager) manager.OpenCloseAnimActionList(this, IsAnimActionSelectable);
+            if (manager) manager.OpenCloseAnimActionList(this, IsPlayerOperable);
         }
         #endregion
 

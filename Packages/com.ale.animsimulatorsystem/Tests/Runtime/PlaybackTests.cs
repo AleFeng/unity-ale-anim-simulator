@@ -1,9 +1,11 @@
+using System;
 using System.Collections;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using Object = UnityEngine.Object;
 
 namespace Ale.AnimSimulatorSystem.Tests
 {
@@ -329,6 +331,52 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(1f, _animator.AlphaOf(part));
             Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
             CollectionAssert.AreEqual(new[] { "Play:part:11:ride" }, _animator.Calls);
+        }
+
+        // 刚实例化就 FadeIn，初始状态还没应用：没有状态在用的默认模型不能跟着冒出来
+        [UnityTest]
+        public IEnumerator Actor_FadeInBeforeStart_OnlyInitialStateShows([Values(false, true)] bool isHiddenFirst)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "ride");
+            if (isHiddenFirst) actor.FadeOut();
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            CollectionAssert.AreEqual(new[] { "Play:part:11:ride" }, _animator.Calls);
+        }
+
+        // 隐藏的淡出收尾停用模型时，挂在模型下面的组件在 OnDisable 里换了状态：随后恢复显示，模型不能又自己消失
+        [UnityTest]
+        public IEnumerator Actor_SwitchStateInHideFinish_StaysShownAfterFadeIn()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle");
+            _animator.FadeDuration = 0.2f;
+            yield return new WaitForSeconds(0.4f);
+
+            bool isSwitched = false;
+            var probe = new GameObject("Probe").AddComponent<DisableProbe>();
+            probe.transform.SetParent(_animator.Body.transform);
+            probe.Disabled = () =>
+            {
+                if (isSwitched) return;
+                isSwitched = true;
+                _animator.SwitchAnimStateArray(new[] { "run" });
+            };
+            actor.FadeOut();
+            while (!isSwitched) yield return null;
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.6f);
+            Assert.IsTrue(_animator.Body.gameObject.activeSelf);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+        }
+
+        private sealed class DisableProbe : MonoBehaviour
+        {
+            public Action Disabled;
+            private void OnDisable() => Disabled?.Invoke();
         }
 
         // 用 FadeOut 隐藏、却直接用 FadeAnimator 恢复的：照样出现并播放，之后加的状态也不再等

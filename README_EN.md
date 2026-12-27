@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 This installs the latest commit of `main`. **To pin a version, add `#<tag>` at the very end of the whole URL** (it must come after `?path=`):
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.14.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.15.0
 ```
 
 For the available tags see [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases).
@@ -193,7 +193,7 @@ After a successful installation the menu bar shows **`Tools → Ale Toolkit → 
 Below is the shortest path to using it; **for complete configuration notes and troubleshooting see the [full documentation](#-full-documentation)**. If you just want to see the finished thing, import the Demo as above and open a sample scene.
 
 ### 1. Enable an animation backend
-Open the Welcome window (`Tools > Ale Toolkit > Anim Simulator System > Welcome`), tick `ASS_SPINE`, `ASS_LIVE2D` or `ASS_UNITY_ANIM` in the animation backend section, and wait for Unity to recompile. The first two show whether the runtime is installed, and ticking one that is not detected asks for confirmation first; `ASS_UNITY_ANIM` is built into the engine and has no installation status.
+Open the Welcome window (`Tools > Ale Toolkit > Anim Simulator System > Welcome`), tick `ASS_SPINE`, `ASS_LIVE2D` or `ASS_UNITY_ANIM` in the "Plugin Support (Defines)" section, and wait for Unity to recompile. The first two show whether the runtime is installed, and ticking one that is not detected asks for confirmation first; `ASS_UNITY_ANIM` is built into the engine and has no installation status.
 
 ### 2. Create the config asset
 ```
@@ -201,7 +201,7 @@ Right-click in the Project panel > Create > Ale > AnimSimulator System > AnimSim
 ```
 (Or click "Create Config" in the Welcome window; you can also copy the Demo's `Config/AnimSimulatorConfig` and edit the copy.)
 
-After creating it, first change the two asset folder paths to paths in your project —— **only prefabs placed in these two folders can be loaded**; the paths start with `Assets` and end with `/`:
+After creating it, first change the two asset folder paths to those of your project —— **only prefabs placed in these two folders can be loaded**. Enter the prefix of the Addressable address, ending with `/`; the folders must be registered in Addressables first, and if you did not change the address when registering, the prefix is the folder path starting with `Assets`:
 
 - `ActorAddressableFolder`: actors, for example `Assets/ProductAssets/AnimSimulator/Actors/`
 - `BackgroundAddressableFolder`: backgrounds, for example `Assets/ProductAssets/AnimSimulator/Backgrounds/`
@@ -250,13 +250,13 @@ AnimSimulatorManager.Instance.StopAnimSimulator();
 > The progress bar names in the example come from the Demo's `AnimSimulatorConfig`; replace them with the names you configured. **A name that cannot be found is always reported as failure** (it never silently counts as success), and a typo raises a clear warning.
 
 ## 🖥️ Welcome window
-The plugin's single entry panel, gathering the backend define switches and a few shortcuts. It pops up once the first time in each Unity session (you can turn off "Show on startup" in the footer), and can also be opened by hand at any time:
+The plugin's single entry panel, gathering the backend define switches and a few shortcuts. It pops up once the first time in each Unity session (you can turn off "Auto-show on startup" in the footer), and can also be opened by hand at any time:
 
 ```
 Tools > Ale Toolkit > Anim Simulator System > Welcome
 ```
 
-From top to bottom below the header: the **"Open Ale Toolkit Settings" link**, **Quick Actions** (Create Config / View Manual, the latter opening the Chinese, English or Japanese version by interface language), **Demo Sample** ([Register sample in Addressables], shown only when `ATK_ADDRESSABLE` is enabled and Addressables is installed), **animation backends** (one-click switches for `ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM`, the first two checking live whether the runtime is installed), and **Show on startup**.
+From top to bottom below the header: the **"Open Ale Toolkit Settings" link**, **Quick Actions** (Create Config / View Manual, the latter opening the Chinese, English or Japanese version by interface language), **Demo Sample** ([Register sample in Addressables], shown only when `ATK_ADDRESSABLE` is enabled and Addressables is installed), **Plugin Support (Defines)** (one-click switches for `ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM`, the first two checking live whether the runtime is installed), and **Auto-show on startup**.
 
 > **The interface language and the optional-dependency `ATK_*` defines are project-wide settings, configured in the Ale Toolkit Welcome window (`Tools > Ale Toolkit > Welcome`).** A button at the top of this window takes you there. Switching the language only affects editor interface text and has nothing to do with localization of runtime content.
 
