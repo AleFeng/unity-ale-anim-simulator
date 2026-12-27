@@ -8,6 +8,13 @@
 </p>
 
 <p align="center">
+  🌍
+  中文 |
+  <a href="./README_EN.md">English</a> |
+  <a href="./README_JA.md">日本語</a>
+</p>
+
+<p align="center">
   📥
   <a href="#-安装">安装</a> |
   <a href="#-快速开始">快速开始</a> |
@@ -46,7 +53,6 @@ Ale Anim Simulator System 是一款面向 `Unity` 的 **2D 动画模拟器插件
   - [🧩 编译宏开关](#-编译宏开关)
   - [📖 详细文档](#-详细文档)
   - [📁 目录结构](#-目录结构)
-  - [📋 待办事项](#-待办事项)
   - [📄 许可](#-许可)
 
 ## 简介
@@ -73,6 +79,11 @@ Spine 与 Live2D 只负责把动画**播出来**，而「玩家摸一下角色�
 | 可分组换装 | 皮肤按组配置（衣服 / 裤子 / 头发 / 眼睛 / 配饰…），每组可设最大可选数、是否必选、默认项。Spine 用骨架里的 Skin 合并成组合皮肤（**可叠加**），Live2D 用部件 ID 映射，Unity 用物体显隐组，**皮肤名规则相同**；皮肤名字段会自动列出该角色可用的下拉。 |
 | 虚拟滚动 UI | 动作列表与皮肤列表基于 toolkit 的虚拟滚动（对象池 + 只渲染可见区）。焦点条目**严格居中**，条目疏密由 `Row Pitch Scale` 行距倍率调整，无需改格子预制体高度。 |
 | 展示名可选多语言 | 动作名 / 皮肤名 / 进度条名统一为 `TextValue`：**纯文本那一项始终存在**，Unity Localization 条目是附加的，取不到时自动回退。关掉 `ATK_LOCALIZATION` 不再丢失展示名。 |
+| 整体存档 | `SaveData()` / `LoadData()` 一次导出、读回等级、进度、动作已播放次数和每个角色的穿着。数据可以直接用 `JsonUtility` 序列化，存到哪、什么时候存由你决定。 |
+| 动画过渡 | 三个后端换动画时姿势都平滑接上。Unity 后端的过渡时长由 `Unity Fade Duration` 配置（默认 0.2 秒）；带换图、开关或翻转的剪辑立刻切换。 |
+| 界面不穿透 | 弹窗、按钮盖在角色上时，点击与拖动归界面，角色不响应，动作列表也不展开。不用 UGUI 做的界面，设 `IsUiCapturingInput` 即可。 |
+| 公开当前角色 | `AnimSimulatorManager.Instance.AnimActorCurrent`（只读）直接取管理器加载的当前角色，不用到子物体里找。 |
+| 机器人演示 | 一个只用 Unity 自带动画的原创小机器人，四种操作、换装、进度条与自动跳舞都有，不装 Spine、Cubism 就能完整体验。 |
 | 零第三方运行时依赖 | 2.1.0 起不再依赖 DOTween，淡入淡出 / 起播延时 / 单次播放完成 / 循环随机间隔全部改用 `ToolkitTween`。除 Ale Toolkit 外无其它运行时依赖。 |
 | 欢迎窗口向导 | 后端宏一键开关并**实时检测运行时是否安装**，外加创建配置资产、打开文档的快捷入口；界面语言与 `ATK_*` 全局宏跳转到 Ale Toolkit 欢迎窗口统一配置。 |
 
@@ -139,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 这样装的是 `main` 的最新提交。**要固定版本，把 `#<tag>` 加在整条 URL 的最末尾**（必须在 `?path=` 之后）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.3.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.14.0
 ```
 
 可用的 tag 见 [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases)。
@@ -245,7 +256,7 @@ AnimSimulatorManager.Instance.StopAnimSimulator();
 Tools > Ale Toolkit > Anim Simulator System > Welcome
 ```
 
-页眉之下自上而下：**「打开 Ale Toolkit 设置」跳转**、**快捷操作**（创建配置资产 / 查看使用文档 / 查看 README）、**动画后端**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` 一键开关，前两者实时检测对应运行时是否已安装）、**启动时自动显示**。
+页眉之下自上而下：**「打开 Ale Toolkit 设置」跳转**、**快捷操作**（创建配置资产 / 查看使用文档，后者按界面语言打开中、英、日版）、**演示样例**（[登记样例到 Addressables]，启用了 `ATK_ADDRESSABLE` 且装了 Addressables 时才出现）、**动画后端**（`ASS_SPINE` / `ASS_LIVE2D` / `ASS_UNITY_ANIM` 一键开关，前两者实时检测对应运行时是否已安装）、**启动时自动显示**。
 
 > **界面语言与 `ATK_*` 可选依赖宏是项目级全局设定，统一在 Ale Toolkit 欢迎窗口（`Tools > Ale Toolkit > Welcome`）配置。** 本窗口顶部提供跳转按钮。语言切换仅影响编辑器界面文案，与运行时内容本地化无关。
 
@@ -292,9 +303,10 @@ Tools > Ale Toolkit > Anim Simulator System > Welcome
 ## 📁 目录结构
 ```
 Packages/com.ale.animsimulatorsystem/     ← 包根
-├── package.json  CHANGELOG.md  README.md   ← 详细使用文档
+├── package.json  CHANGELOG.md  README.md   ← 详细使用文档（另有 README_EN.md / README_JA.md）
 ├── Runtime/
 │   ├── AnimSimulatorManager.cs   主流程与子组件管理（单例）、进度条读写、条件广播
+│   ├── AnimSimulatorSaveData.cs  整体存档的数据
 │   ├── AnimSimLog.cs             统一日志
 │   ├── Animator/                 AnimActor / AnimActionPlayer / AnimatorBase / AnimData
 │   │                             + SpineAnimator / Live2DAnimator / UnityAnimator / AnimTrackOrdinal
@@ -302,18 +314,18 @@ Packages/com.ale.animsimulatorsystem/     ← 包根
 │   ├── Condition/                解锁条件判定器（等级进度条-等级 / 进度条-进度值）
 │   ├── Config/                   AnimSimulatorConfig（ScriptableObject）
 │   └── UI/                       AnimActionList（动作列表）/ AnimActorSkinList（皮肤列表）
-│                                 / ProgressBar（等级条 + 动作条）/ AnimLocale（语言切换广播）
+│                                 / ProgressBar（等级条 + 动作条）/ DisplayConfig（显示配置面板）
+│                                 / AnimLocale（语言切换广播）
 ├── Editor/
 │   ├── AnimSimulatorWelcomeWindow.cs   欢迎窗口
 │   ├── AnimSimulatorDefines*.cs        ASS_ 宏开关与运行时安装探测
 │   ├── AnimSkinNameDrawer.cs           皮肤名下拉绘制器
+│   ├── Addressables/                   把演示样例登记进 Addressables
 │   └── L10n/                           欢迎窗口界面三语
+├── Tests/              PlayMode 测试
 ├── Docs~/              文档配图，及 ArtAssets/ 美术资产规范
 └── Samples~/Demo/      演示 Sample（配置资产 + 管理器预制体 + 多语言表 + UI 示例场景）
 ```
-
-## 📋 待办事项
-- README 的英文 / 日文版本。
 
 ## 📄 许可
 本项目基于 [MIT License](LICENSE) 开源，可自由用于商业与非商业项目。

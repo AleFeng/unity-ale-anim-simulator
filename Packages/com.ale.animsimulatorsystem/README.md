@@ -1,5 +1,7 @@
 ﻿# AnimSimulatorSystem 动画模拟器系统-使用文档
 
+[简体中文](README.md) · [English](README_EN.md) · [日本語](README_JA.md)
+
 - 返回 [说明文档](../../README.md)
 
 # 📜目录
@@ -83,7 +85,7 @@
   - 只有 英文 的版本。可以使用 浏览器翻译插件 进行阅读。
 - [浏览器 翻译插件](https://microsoftedge.microsoft.com/addons/detail/%E6%B2%89%E6%B5%B8%E5%BC%8F%E7%BF%BB%E8%AF%91-%E7%BD%91%E9%A1%B5%E7%BF%BB%E8%AF%91%E6%8F%92%E4%BB%B6-pdf%E7%BF%BB%E8%AF%91-/amkbmndfnliijdhojkpoglbnaaahippg)
   - 这里提供 微软Edge浏览器 中的翻译插件的安装链接。
-  - 另外，在 Google Chorme浏览器 中，也可以找到这款 翻译插件。
+  - 另外，在 Google Chrome浏览器 中，也可以找到这款 翻译插件。
 
 # 示例场景
 
@@ -1036,7 +1038,7 @@ UIAnimActionList              ← Animator（淡入淡出 / 开合动画）+ UIA
 
   `A_ListOpen` 与 `A_TipOnly` 之间互设转换，是为了让光标从一种播放器直接滑到另一种时能就地切换。两者都接受 `TriggerListClose` 收回、`TriggerFadeOut` 直接淡出。
 
-  **`A_ListClose` 是 idle 态，不是隐藏态。** 光标离开后 Operate 与 Random 都回到这里——提示圈缩回 1.0 倍、`ImgCircleClickTip` 上那个独立 Animator 的慢速自转（`A_CircleRotation`）继续跑，「这里能点」的提示仍在。真正让提示圈消失的是 `A_FadeOut`，由**播放器的绑定 / 解绑**触发（见 `SetAnimActionPlayer`），与悬停无关。
+  **`A_ListClose` 是 idle 态，不是隐藏态。** 光标离开后 Operate 与 Random 都回到这里——提示圈缩回 1.0 倍、状态机里单独一层（`CircleClickTip` 层）的慢速自转（`A_CircleRotation`）继续跑，「这里能点」的提示仍在。真正让提示圈消失的是 `A_FadeOut`，由**播放器的绑定 / 解绑**触发（见 `SetAnimActionPlayer`），与悬停无关。
 
   > **自制 UI 预制体要补上这个状态。** 沿用旧预制体（没有 `TriggerTipOnly` 参数）时插件不会报错，Random 类型的提示圈会停在「已淡入但未展开」的形态，并在首次发生时告警一次。
 - 格子预制体（`UIAnimActionListBox.prefab`）挂在 `UIAnimActionScrollList` 的 `Cell Prefab` 上，不要作为子物体预先摆进 Content —— 格子由虚拟滚动按需实例化与复用。
@@ -1046,7 +1048,7 @@ UIAnimActionList              ← Animator（淡入淡出 / 开合动画）+ UIA
 
 **2.7.0 起**：玩家按下、动作真正开始的那一刻，会按该动作的 **Action Operation Type** 播**一次**对应的手指提示动画——点击 / 拖拽 / 旋转 / 按压各一段，告诉玩家「这条动作接下来该怎么操作」。
 
-**为什么它必须是独立的一套 Animator。** 动作一开始，管理器就把整个列表淡出了（`FadeAnimActionList(player, false)`），而 `A_FadeOut` 会把 `CircularScrollingList` **和** `CircleClickTip` 两个 CanvasGroup 的 alpha 一起压到 0。提示恰恰要在这一刻播，挂在那两个节点下面就会刚播出来就跟着淡没。所以 `OperationTip` 是与它们平级的第三个分支，跑自己的 `AC_OperationTip`——与 `ImgCircleClickTip` 用自己的 `AC_CircleClickTip` 是同一个道理。
+**为什么它必须是独立的一套 Animator。** 动作一开始，管理器就把整个列表淡出了（`FadeAnimActionList(player, false)`），而 `A_FadeOut` 会把 `CircularScrollingList` **和** `CircleClickTip` 两个 CanvasGroup 的 alpha 一起压到 0。提示恰恰要在这一刻播，挂在那两个节点下面就会刚播出来就跟着淡没。所以 `OperationTip` 是与它们平级的第三个分支，跑自己的 `AC_OperationTip`，不受列表开合状态机的影响。
 
 ```
 OperationTip                  ← CanvasGroup + Animator(AC_OperationTip)

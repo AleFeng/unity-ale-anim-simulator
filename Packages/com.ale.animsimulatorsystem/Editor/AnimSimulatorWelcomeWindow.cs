@@ -21,7 +21,17 @@ namespace Ale.AnimSimulatorSystem.Editor
         // 那是纯字符串拼接，只有内嵌包才碰巧成立；经 git URL 安装时包位于
         // Library/PackageCache/<name>@<hash>/，写死的路径根本不存在。而 Docs~ 带 ~ 后缀、
         // 不进 AssetDatabase，也没法用 AssetDatabase 那套 API 解析。
-        private const string ReadmePath = "README.md";
+        // 按界面语言取使用文档；对应译本不在（包被裁剪过）就退回中文版。
+        private static string ReadmePath
+        {
+            get
+            {
+                string localized = Current == EditorLanguage.English ? "README_EN.md"
+                                 : Current == EditorLanguage.Japanese ? "README_JA.md"
+                                 : "README.md";
+                return System.IO.File.Exists(ResolvePackagePath(localized)) ? localized : "README.md";
+            }
+        }
 
         /// <summary>
         /// 「把样例登记进 Addressables」的注入钩子。默认 null，对应的区块也就不绘制。
