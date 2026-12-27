@@ -741,6 +741,119 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
         }
 
+        // 带结算的拖拽，松手时结算：过阈值自动补完并生效，没过自动退回、不生效。拖着的时候哪怕拖到头也不生效
+        [UnityTest]
+        public IEnumerator Drag_SettleOnRelease(
+            [Values(false, true)] bool isReverse, [Values(0.4f, 0.5f, 1f)] float dragged, [Values(0f, 0.05f)] float dampingTime)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = SettleAction(isReverse, threshold: 0.5f, isOnRelease: true);
+            action.dampingTime = dampingTime;
+            player.SetSelectedAnimAction(action);
+            bool isPassed = dragged >= 0.5f;
+            int effects = 0, completes = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+                player.OnDragMoveWS(Vector3.up * dragged, Vector3.zero);
+                yield return new WaitForSeconds(0.1f);
+                Assert.AreEqual(0, effects, "拖着的时候不生效");
+                Assert.AreEqual(0, completes);
+
+                player.OnLeftClickUp(Vector3.up * dragged);
+                player.OnDragMoveWS(Vector3.zero, Vector3.zero); // 结算期间不再跟手
+                float progressLast = -1f;
+                yield return WaitUntil(() =>
+                {
+                    if (player.AnimActionCurrent != null) progressLast = _animator.GetAnimProgress(track);
+                    return player.AnimActionCurrent == null;
+                });
+
+                Assert.AreEqual(isPassed != isReverse ? 1f : 0f, progressLast, 1e-4f, "停在哪一头");
+                Assert.AreEqual(isPassed ? 1 : 0, effects);
+                Assert.AreEqual(1, completes);
+                // 补完的那一段照常算；自动退回的不算
+                Assert.AreEqual(isPassed ? 10f : dragged * 10f, bar.ProgressValueCurrent, 0.01f);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 带结算的拖拽，拖过线就结算：不用松手，之后光标怎么动都不管；没过线就松手的退回
+        [UnityTest]
+        public IEnumerator Drag_SettleOnCross([Values(false, true)] bool isReverse, [Values(false, true)] bool isCrossed)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            player.SetSelectedAnimAction(SettleAction(isReverse, threshold: 0.2f, isOnRelease: false));
+            int effects = 0, completes = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+                player.OnDragMoveWS(Vector3.up * 0.1f, Vector3.zero);
+                yield return null;
+                Assert.AreEqual(isReverse ? 0.9f : 0.1f, _animator.GetAnimProgress(track), 1e-4f, "没过线时跟手");
+
+                if (isCrossed) player.OnDragMoveWS(Vector3.up * 0.3f, Vector3.zero);
+                else player.OnLeftClickUp(Vector3.up * 0.1f);
+                float progressLast = -1f;
+                yield return WaitUntil(() =>
+                {
+                    if (player.AnimActionCurrent == null) return true;
+                    player.OnDragMoveWS(Vector3.zero, Vector3.zero);
+                    progressLast = _animator.GetAnimProgress(track);
+                    return false;
+                });
+                player.OnLeftClickUp(Vector3.zero); // 结束之后才松手，不出错
+
+                Assert.AreEqual(isCrossed != isReverse ? 1f : 0f, progressLast, 1e-4f, "停在哪一头");
+                Assert.AreEqual(isCrossed ? 1 : 0, effects);
+                Assert.AreEqual(1, completes);
+                Assert.AreEqual(isCrossed ? 10f : 1f, bar.ProgressValueCurrent, 0.01f);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 从按下的位置起算：按偏了也从起点开始，挪多远走多远。不开的照旧按到中心的距离算
+        [Test]
+        public void Drag_FromPressPos([Values(false, true)] bool isFromPress)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(EAnimActionOperationType.Drag);
+            action.dragFromPressPos = isFromPress;
+            action.dampingTime = 0f;
+            player.SetSelectedAnimAction(action);
+
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.up * 0.5f));
+            player.OnDragMoveWS(Vector3.up * 0.5f, Vector3.zero);
+            Assert.AreEqual(isFromPress ? 0f : 0.5f, _animator.GetAnimProgress(track), 1e-4f, "还没挪");
+            player.OnDragMoveWS(Vector3.up * 0.75f, Vector3.zero);
+            Assert.AreEqual(isFromPress ? 0.25f : 0.75f, _animator.GetAnimProgress(track), 1e-4f, "挪了 0.25");
+            player.OnDragMoveWS(Vector3.up * 0.25f, Vector3.zero);
+            Assert.AreEqual(isFromPress ? 0f : 0.25f, _animator.GetAnimProgress(track), 1e-4f, "往回挪过了按下的位置");
+        }
+
+        // 带结算的拖拽动作：一秒走 10 份进度，免得测试干等
+        private static AnimAction SettleAction(bool isReverse, float threshold, bool isOnRelease)
+        {
+            var action = DrivenAction(EAnimActionOperationType.Drag, isReverse);
+            action.dragSettleThreshold = threshold;
+            action.dragSettleOnRelease = isOnRelease;
+            action.dragSettleSpeed = 10f;
+            action.dampingTime = 0f;
+            return action;
+        }
+
         [Test]
         public void Rotate_NoAngle_KeepsProgress([Values(false, true)] bool isReverse, [Values(false, true)] bool isCameraLost)
         {
