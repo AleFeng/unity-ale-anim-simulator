@@ -449,6 +449,47 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.AreEquivalent(clearAllData ? new string[0] : new[] { "actor/A.prefab", "background/bg.prefab" }, Loaded(true));
         }
 
+        [UnityTest]
+        public IEnumerator AnimActorCurrent_FollowsLoadedActor()
+        {
+            CreateManager();
+            Assert.IsNull(_manager.AnimActorCurrent);
+            _manager.StartAnimSimulatorWithParam("A");
+            Assert.IsNull(_manager.AnimActorCurrent); // 还在加载
+            _loader.Complete(0);
+            var actorA = _manager.AnimActorCurrent;
+            Assert.AreEqual("actor/A.prefab(Clone)", actorA.name);
+            yield return null;
+            Assert.IsTrue(actorA.IsInitComplete);
+
+            // 暂时隐藏的仍是它
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(FadeTime);
+            Assert.AreSame(actorA, _manager.AnimActorCurrent);
+
+            // 换角色：旧的同一帧还没真正销毁，但已经不是当前角色
+            _manager.StartAnimSimulatorWithParam("B");
+            Assert.IsTrue(actorA);
+            Assert.IsNull(_manager.AnimActorCurrent);
+            _loader.Complete(1);
+            Assert.AreEqual("actor/B.prefab(Clone)", _manager.AnimActorCurrent.name);
+
+            // 加载途中就隐藏的，加载完也没有，再次开始时才有
+            _manager.StartAnimSimulatorWithParam("C");
+            _manager.StopAnimSimulator(false);
+            _loader.Complete(2);
+            Assert.IsNull(_manager.AnimActorCurrent);
+            _manager.StartAnimSimulator();
+            Assert.AreEqual("actor/C.prefab(Clone)", _manager.AnimActorCurrent.name);
+
+            // 卸载要等界面淡出完
+            _manager.StopAnimSimulator();
+            yield return null;
+            Assert.IsNotNull(_manager.AnimActorCurrent);
+            yield return new WaitForSeconds(FadeTime);
+            Assert.IsNull(_manager.AnimActorCurrent);
+        }
+
         // isInitComplete 为假：刚加载出来就隐藏，角色随后应用初始状态时会自己淡入，不能让它冒出来
         [UnityTest]
         public IEnumerator Stop_AfterLoaded_ActorStaysHidden_ThenShows([Values(false, true)] bool isInitComplete)

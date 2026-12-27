@@ -28,6 +28,9 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>每条动画的时长（秒）。</summary>
         public float Duration = 0.1f;
 
+        /// <summary>淡入淡出的时长（秒），默认 0.02。要看淡到一半的样子时调长。</summary>
+        public float FadeDuration { set => animFadeDuration = value; }
+
         /// <summary>第一个带专用渲染器的状态所用的渲染器。</summary>
         public Component Part => _part;
 

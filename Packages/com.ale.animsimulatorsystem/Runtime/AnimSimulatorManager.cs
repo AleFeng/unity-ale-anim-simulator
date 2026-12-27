@@ -1638,9 +1638,13 @@ namespace Ale.AnimSimulatorSystem
             onUnloaded: RefreshUIAnimActorSkinGroupList);
 
         /// <summary>
-        /// 当前角色的动画演员组件。没有角色时为 <c>null</c>。
+        /// 由本管理器加载的当前角色。没有角色、还在加载、已经卸载，或预制体的根物体没挂 <see cref="AnimActor"/> 时为 <c>null</c>；
+        /// 加载途中就暂时隐藏的，再次开始时才有。
+        /// <para>实例化后就有值，那时它可能还没初始化完，要等的话订阅它的 <see cref="AnimActor.OnInitComplete"/>
+        /// （已经完成的立即回调）。暂时隐藏时仍是它；<see cref="StopAnimSimulator"/> 要卸载的，界面淡出完才变空。
+        /// 换角色时先变空，新角色加载好再指向新的，不会指着正要销毁的旧角色。</para>
         /// </summary>
-        private AnimActor AnimActorCurrent => ActorSlot.Actor;
+        public AnimActor AnimActorCurrent => ActorSlot.Actor;
 
         /// <summary>
         /// 初始化 角色
@@ -1882,7 +1886,7 @@ namespace Ale.AnimSimulatorSystem
 
             /// <summary>
             /// 淡入 / 淡出。挂了 <see cref="AnimActor"/> 就走它的淡入淡出，否则退化为直接激活 / 禁用物体。
-            /// <para>还没初始化的角色也直接激活 / 禁用：它随后应用初始状态时会自己淡入，淡出拦不住。</para>
+            /// <para>还没初始化完的角色也直接激活 / 禁用，再次激活时接着初始化。</para>
             /// </summary>
             public void Fade(bool fadeIn)
             {
