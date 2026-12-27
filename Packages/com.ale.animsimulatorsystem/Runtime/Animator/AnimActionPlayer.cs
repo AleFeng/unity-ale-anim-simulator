@@ -1181,9 +1181,18 @@ namespace Ale.AnimSimulatorSystem
         // 这里原本还有一个序列化的「动画动作 选择类型」字段，但全包无人读取——实际生效的是
         // ActionPlayConfig.animActionSelectType（由进度条配置给出，见 UIActionProgressBar），
         // 以及 PlayAnimActionByType 的入参。留着只会让人在 Inspector 上配了却不起作用，故删除。
+        [Tooltip("显示点击提示：关掉后这个播放器的点击提示圈始终不显示，光标悬停时也不出现；动作列表、操作提示不受影响。\n" +
+                 "给靠别的方式提示「这里能点」的播放器用，例如悬停时换光标图标的热区。")]
+        [SerializeField] private bool showClickTip = true;
         [Tooltip("动画动作列表：包含的动画动作。")]
         [SerializeField] private AnimAction[] animActions;
-        
+
+        /// <summary>
+        /// 是否显示点击提示圈。关掉后空闲与悬停都不显示；与管理器的「操作点」显示配置是两回事——
+        /// 那个是玩家的全局开关，只管空闲时的常驻提示。
+        /// </summary>
+        public bool ShowClickTip => showClickTip;
+
         /// <summary>
         /// 动画动作播放器 类型。
         /// [Operate玩家操作 / ProgressBar进度条控制 / Random点击随机]。

@@ -102,6 +102,76 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual("Level:", label.text);
         }
 
+        [Test]
+        public void ActionList_ShowsOnlyWhileActionsAvailable()
+        {
+            var list = NewActionList(out _);
+            var player = NewPlayer(); // 一条动作都没有
+            list.SetAnimActionPlayer(player);
+            Assert.IsFalse(IsFadeIn(list), "没有可用动作");
+            list.OpenCloseAnimActionList(true);
+            Assert.IsFalse(IsFadeIn(list), "悬停也不出现");
+            list.OpenCloseAnimActionList(false);
+
+            SetActions(player, new AnimAction());
+            Assert.IsTrue(IsFadeIn(list), "解锁后补上");
+
+            list.FadeAnimActionList(false); // 动作播放期间管理器会让它淡出
+            SetActions(player, new AnimAction(), new AnimAction());
+            Assert.IsFalse(IsFadeIn(list), "外部要的是淡出，条件变化不擅自淡入");
+
+            list.FadeAnimActionList(true);
+            Assert.IsTrue(IsFadeIn(list), "动作播完");
+            SetActions(player);
+            Assert.IsFalse(IsFadeIn(list), "动作又全锁上");
+        }
+
+        [Test]
+        public void ActionList_HidesClickTip_WhenPlayerTurnsItOff()
+        {
+            var list = NewActionList(out var tip);
+            var hidden = NewPlayer(new AnimAction());
+            FakeActionPlayer.Set(hidden, "showClickTip", false);
+
+            list.SetAnimActionPlayer(hidden);
+            Assert.IsTrue(IsFadeIn(list), "界面照常淡入，操作提示还要用它");
+            Assert.AreEqual(Vector3.zero, tip.localScale, "提示圈不显示");
+
+            list.SetAnimActionPlayer(NewPlayer(new AnimAction()));
+            Assert.AreEqual(Vector3.one, tip.localScale, "复用给没关提示的播放器");
+        }
+
+        // 动作列表界面，带一个没有控制器的动画机（没有它悬停展开直接不做事）与提示圈的图片节点
+        private UIAnimActionList NewActionList(out RectTransform clickTipIdleRoot)
+        {
+            var rect = NewRect("ActionList", _root.transform);
+            rect.gameObject.SetActive(false);
+            var list = rect.gameObject.AddComponent<UIAnimActionList>();
+            clickTipIdleRoot = NewRect("ImgCircleClickTip", rect);
+            Set(list, "rectTrans", rect);
+            Set(list, "animator", rect.gameObject.AddComponent<Animator>());
+            Set(list, "clickTipIdleRoot", clickTipIdleRoot);
+            rect.gameObject.SetActive(true);
+            return list;
+        }
+
+        private AnimActionPlayer NewPlayer(params AnimAction[] actions)
+        {
+            var animator = FakeAnimator.Create();
+            animator.transform.SetParent(_root.transform);
+            return FakeActionPlayer.Create(animator, actions);
+        }
+
+        // 换掉播放器的动作再广播，相当于条件变化后可用的动作变了
+        private static void SetActions(AnimActionPlayer player, params AnimAction[] actions)
+        {
+            FakeActionPlayer.Set(player, "animActions", actions);
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+        }
+
+        private static bool IsFadeIn(UIAnimActionList list) =>
+            (bool)typeof(UIAnimActionList).GetField("_isFadeIn", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+
         // 语言事件只有 AnimLocale 能触发，测试里用反射代发
         private static void RaiseLocaleChanged()
         {

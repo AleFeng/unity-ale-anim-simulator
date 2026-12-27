@@ -116,12 +116,14 @@ namespace Ale.AnimSimulatorSystem
             }
             else
             {
-                // 动画机 淡入。
-                FadeAnimActionList(true);
                 // 设置 UI空间的位置
                 SetToCanvasSpacePosition(_animActionPlayerCurrent.transform.position);
-                // 填充 列表的数据内容
+                // 填充 列表的数据内容。要在淡入之前：一条可用动作都没有的不淡入
                 RebuildListContents();
+                // 这个播放器关了点击提示的，不等补间，免得淡入时闪一下
+                RefreshClickTipIdleScale(isInstant: true);
+                // 动画机 淡入。
+                FadeAnimActionList(true);
                 // 订阅 焦点变化监听
                 EnsureSubscribeFocusListener();
             }
@@ -197,6 +199,8 @@ namespace Ale.AnimSimulatorSystem
             if (IsSameActions(_animActionContentList, _animActionPlayerCurrent.GetAnimActionsMeetConditions())) return;
 
             RebuildListContents(preserveScroll: true);
+            // 可用动作从无到有、从有到无：提示跟着出现、消失
+            RefreshFade();
         }
 
         // 逐条比较而不是只比条数：条件互斥的两条动作此消彼长时，条数不变但内容换了。
@@ -230,11 +234,27 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="isForceFadeIn">强制淡入。不判断AnimActionListPlayer的设定。</param>
         public void FadeAnimActionList(bool isFadeIn, bool isForceFadeIn = false)
         {
+            _isFadeInWanted = isFadeIn;
+            // 强制淡入一直算数，到淡出为止：强制打开的列表（进度条按钮让玩家挑动作）期间，
+            // 管理器还会照常来要一次不带强制的淡入，那一次不该把它收掉
+            _isFadeInForced = isFadeIn && (isForceFadeIn || _isFadeInForced);
+            RefreshFade();
+        }
+
+        // 外部最近一次要的是淡入还是淡出，以及是不是强制淡入。
+        // 要了淡入却暂时不能淡入的（一条可用动作都没有），先记着，条件变化后由 RefreshFade 补上。
+        private bool _isFadeInWanted;
+        private bool _isFadeInForced;
+
+        /// <summary>
+        /// 按「外部要的状态」与「现在能不能淡入」重算淡入淡出。
+        /// <para>只有 接受玩家点击且有可用动作的播放器 或 强制操作 时，才淡入。淡出不设此限制。</para>
+        /// </summary>
+        private void RefreshFade()
+        {
+            bool isFadeIn = _isFadeInWanted && (CanFadeIn || _isFadeInForced);
             // 状态未变化，不重复触发
             if (_isFadeIn == isFadeIn) return;
-
-            // 只有 接受玩家点击的播放器 或 强制操作 时，才淡入。淡出不设此限制。
-            if (isFadeIn && !CanFadeIn && !isForceFadeIn) return;
 
             // 触发对应的触发器，并复位其余三个——四个触发器互斥，留着旧的会让状态机跳错
             SetTriggerExclusive(isFadeIn ? AnimatorTriggerFadeIn : AnimatorTriggerFadeOut);
@@ -256,8 +276,14 @@ namespace Ale.AnimSimulatorSystem
         // 判定一律先判播放器非空：本类的这几个方法都是 public，外部在没有播放器时调用即空引用。
         //
 
-        /// <summary>当前播放器是否需要显示「可点击」的提示（即是否接受玩家点击）。没有播放器时视为否。</summary>
-        private bool CanFadeIn => _animActionPlayerCurrent && _animActionPlayerCurrent.IsPlayerOperable;
+        /// <summary>当前播放器是否接受玩家点击。没有播放器时视为否。</summary>
+        private bool AcceptsClick => _animActionPlayerCurrent && _animActionPlayerCurrent.IsPlayerOperable;
+
+        /// <summary>
+        /// 当前播放器是否需要显示「可点击」的提示：接受玩家点击，而且此刻至少有一条满足条件的动作。
+        /// <para>动作全锁着的播放器点了也没反应，提示「这里能点」只会误导；解锁后由 <see cref="OnConditionInputsChanged"/> 补上淡入。</para>
+        /// </summary>
+        private bool CanFadeIn => AcceptsClick && _animActionContentList.Count > 0;
 
         /// <summary>当前播放器是否需要铺开 动画动作列表 让玩家挑一条。没有播放器时视为否。</summary>
         private bool CanExpandList => _animActionPlayerCurrent && _animActionPlayerCurrent.IsAnimActionSelectable;
@@ -400,13 +426,14 @@ namespace Ale.AnimSimulatorSystem
                 // 光标离开后停在 idle 形态（A_ListClose：提示圈缩回 1.0 倍、子物体继续慢转），
                 // Operate 与 Random 一致——「这里能点」这件事在光标离开后仍要提示，不该整个消失。
                 //
-                // 只有**根本不接受点击**的播放器才在这里淡出。判据是 CanFadeIn 而不是 CanExpandList：
-                // 后者对 Random 也为假，用它会把 Random 的提示圈一起淡掉。ProgressBar 与「没有播放器」
+                // 只有**根本不接受点击**的播放器才在这里淡出。判据是 AcceptsClick 而不是 CanExpandList：
+                // 后者对 Random 也为假，用它会把 Random 的提示圈一起淡掉。也不是 CanFadeIn：动作暂时全锁着的
+                // 播放器本来就没淡入，在这里淡出只会把「要淡入」抹掉，解锁后提示就出不来了。ProgressBar 与「没有播放器」
                 // 本就没淡入过，此处是空操作（被 FadeAnimActionList 自身的状态守卫挡掉）；真正会走到的
                 // 是播放器类型在运行期从 Operate/Random 切成 ProgressBar 的场合——已淡入的提示得收掉。
                 //
                 // 提示圈整体的淡入淡出归 SetAnimActionPlayer 管（绑定播放器时淡入、解绑时淡出）。
-                if (!CanFadeIn)
+                if (!AcceptsClick)
                     FadeAnimActionList(false);
             }
         }
@@ -605,26 +632,32 @@ namespace Ale.AnimSimulatorSystem
         ///
         /// <para>展开态（<c>_isOpen</c>）一律显示——「关掉操作点」关的是空闲时的常驻提示，
         /// 不是悬停时的反馈。</para>
+        ///
+        /// <para>播放器自己关了点击提示（<see cref="AnimActionPlayer.ShowClickTip"/>）的例外：空闲与悬停都不显示。</para>
         /// </summary>
-        private void RefreshClickTipIdleScale()
+        /// <param name="isInstant">不做补间，当场摆好。换播放器时用。</param>
+        private void RefreshClickTipIdleScale(bool isInstant = false)
         {
+            bool isHiddenByPlayer = _animActionPlayerCurrent && !_animActionPlayerCurrent.ShowClickTip;
+
             if (!clickTipIdleRoot)
             {
                 // 关着的时候没接引用才值得报：开着（默认值）时本方法什么都不需要做。
-                if (!_clickTipShowOnIdle && !_clickTipIdleRootMissingWarned)
+                if ((!_clickTipShowOnIdle || isHiddenByPlayer) && !_clickTipIdleRootMissingWarned)
                 {
                     _clickTipIdleRootMissingWarned = true;
                     AnimSimLog.Warn(this,
-                        "动作列表 UI 上没有接「点击提示 空闲缩放根节点」，关闭「操作点」显示时提示圈不会在空闲态消失。" +
+                        "动作列表 UI 上没有接「点击提示 空闲缩放根节点」，关闭「操作点」显示、或播放器关掉「显示点击提示」时提示圈不会消失。" +
                         "请更新动作列表 UI 预制体（把该字段指向 CircleClickTip/ImgCircleClickTip）。" +
                         $"GameObject={gameObject.name}");
                 }
                 return;
             }
 
-            float target = (_clickTipShowOnIdle || _isOpen) ? 1f : 0f;
+            float target = !isHiddenByPlayer && (_clickTipShowOnIdle || _isOpen) ? 1f : 0f;
             ToolkitTween.Kill(clickTipIdleRoot);
-            ToolkitTween.ScaleTransform(clickTipIdleRoot, Vector3.one * target, ClickTipIdleScaleDuration);
+            if (isInstant) clickTipIdleRoot.localScale = Vector3.one * target;
+            else ToolkitTween.ScaleTransform(clickTipIdleRoot, Vector3.one * target, ClickTipIdleScaleDuration);
         }
 
         /// <summary>

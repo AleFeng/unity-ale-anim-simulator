@@ -837,6 +837,8 @@ The actor prefab must be placed under the actor folder path specified in the [as
 
     - **Random** is available since 2.3.0. It draws only among actions whose **unlock conditions are met** and obeys `Random Type Weight` (random weight) and `Random Type Play Limit` (play count limit) on the anim actions below —— the same draw used by progress-bar-driven random playback. It suits light interactions where "you can click here, but the player does not choose what comes out".
     - The three types can be switched at any time, with nothing to reset after switching.
+    - An action player that accepts clicks but has **no action whose conditions are met** (for example, all its actions are still locked) shows no click tip and does not unfold on hover; the tip appears by itself once an action becomes available.
+  - Show Click Tip: on by default. Turned off, this action player's tip circle is **never shown**, not even on hover; the action list and the operation tip played on press are unaffected. Use it for action players that signal "you can click here" some other way, such as a hotspot that changes the cursor icon on hover. It is not the **Interaction points** entry of the display config: that one is the player's global switch and only covers the idle tip.
 
 ### Tracks and blend weight
 
