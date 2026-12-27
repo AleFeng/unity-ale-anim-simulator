@@ -159,6 +159,16 @@ namespace Ale.AnimSimulatorSystem
         {
             // 取消输入事件订阅
             OnDisableInput();
+            // 之后收不到抬起了，按着的当作在此刻松手
+            HandleLeftClick(false);
+            _isRightClickDown = false;
+        }
+
+        protected override void OnDestroy()
+        {
+            // 退出时不卸载：Addressables 可能已经关了，资源由引擎一并回收
+            if (!IsQuitting) UnloadAll();
+            base.OnDestroy();
         }
 
         #region 基础设置
@@ -178,6 +188,8 @@ namespace Ale.AnimSimulatorSystem
         internal Camera PlayerCamera => playerCamera ? playerCamera : Camera.main;
 
         private bool _isAnimSimulatorStarted; // 动画模拟器 是否已开始
+        private bool _isStopping; // 是否正在结束：从停动作起，到界面淡出完为止
+        private bool _isUnloadAfterFade; // 界面淡出后 是否卸载角色与背景
 
         /// <summary>动画模拟器 是否已开始。结束时触发的动作完成回调里，已经是 <c>false</c>。</summary>
         public bool IsAnimSimulatorStarted => _isAnimSimulatorStarted;
@@ -204,11 +216,21 @@ namespace Ale.AnimSimulatorSystem
         /// 结束 动画模拟器。正在播的动作会停掉，触发各自的完成回调。
         /// </summary>
         /// <param name="clearAllData">淡出后是否卸载角色与背景。<c>false</c> 只是暂时隐藏，再次开始时原样出现；
-        /// 还在加载的也一样，等再次开始时才出现。</param>
+        /// 还在加载的也一样，等再次开始时才出现。已经结束的，再传 <c>true</c> 调用一次即可卸载。</param>
         public void StopAnimSimulator(bool clearAllData = true)
         {
-            if (!_isAnimSimulatorStarted) return; // 已经结束则不重复执行
+            if (!_isAnimSimulatorStarted)
+            {
+                // 已经结束则不重复执行，只补上卸载。还在淡出的等它淡完，免得角色突然消失
+                if (!clearAllData) return;
+                // 画布没了的不等：它随场景销毁时，淡出的完成回调不会来
+                if (_isStopping && uiCanvasGroup) _isUnloadAfterFade = true;
+                else UnloadAll();
+                return;
+            }
             _isAnimSimulatorStarted = false;
+            _isStopping = true;
+            _isUnloadAfterFade = clearAllData;
 
             // 要赶在界面停用之前：动作的完成回调会让动作列表回到平时的样子
             StopAllOperations();
@@ -218,18 +240,22 @@ namespace Ale.AnimSimulatorSystem
             // 淡出 UI
             FadeOutUI(() =>
             {
+                _isStopping = false;
                 // 清除 所有数据
-                if (clearAllData)
-                {
-                    ActorSlot.Unload();      // 卸载角色
-                    BackgroundSlot.Unload(); // 卸载背景
-                }
+                if (_isUnloadAfterFade) UnloadAll();
             });
             // 淡出 角色与背景
             ActorSlot.Fade(false);
             BackgroundSlot.Fade(false);
         }
-        
+
+        // 卸载 角色与背景
+        private void UnloadAll()
+        {
+            ActorSlot.Unload();
+            BackgroundSlot.Unload();
+        }
+
         /// <summary>
         /// 使用参数 开始 动画模拟器。
         /// </summary>
@@ -726,15 +752,20 @@ namespace Ale.AnimSimulatorSystem
         // 当前正在播放的 AnimActionPlayer组件 列表
         private readonly List<AnimActionPlayer> _animActionPlayerPlayingList = new List<AnimActionPlayer>();
 
+        // 「开始」事件里换播了另一条的播放器。那一条做完不会通知这里，所以不进上表；
+        // 但玩家还按着，拖动与松手照样要送到
+        private AnimActionPlayer _animActionPlayerReplaced;
+
         // 遍历上表时的快照。分发给播放器的输入回调可能同步走完一个动作，其完成回调会把该播放器
         // 从上表里移除——直接在上表上 foreach 会撞 InvalidOperationException。提为字段免得每次都新分配。
         private readonly List<AnimActionPlayer> _animActionPlayerPlayingSnapshot = new List<AnimActionPlayer>();
 
-        /// <summary>取「正在播放」列表的一份快照，供遍历中可能改动该列表的场合使用。</summary>
+        /// <summary>取玩家正在操作的播放器的一份快照，供遍历中可能改动「正在播放」列表的场合使用。</summary>
         private List<AnimActionPlayer> SnapshotPlayingList()
         {
             _animActionPlayerPlayingSnapshot.Clear();
             _animActionPlayerPlayingSnapshot.AddRange(_animActionPlayerPlayingList);
+            _animActionPlayerPlayingSnapshot.Add(_animActionPlayerReplaced);
             return _animActionPlayerPlayingSnapshot;
         }
         
@@ -785,7 +816,7 @@ namespace Ale.AnimSimulatorSystem
                 if (cursorDeltaDirSs.sqrMagnitude > Mathf.Epsilon || cursorDeltaDirWs.sqrMagnitude > Mathf.Epsilon)
                 {
                     // 播放中的模块 处理拖拽移动。配置面板展开时不派发——拖透明度滑条会被识别成拖拽型动作。
-                    if (_isDragging && !IsUiCapturingInput && _animActionPlayerPlayingList.Count > 0)
+                    if (_isDragging && !IsUiCapturingInput)
                     {
                         foreach (var animActionPlayer in SnapshotPlayingList())
                         {
@@ -866,6 +897,7 @@ namespace Ale.AnimSimulatorSystem
                 if (_animActionPlayerHover)
                 {
                     var playerClicked = _animActionPlayerHover;
+                    bool isCompleted = false; // 完成回调是否已经来过
                     // 通知模块开始拖拽
                     bool isPlaySuccess = playerClicked.OnLeftClickDown
                     (
@@ -873,6 +905,7 @@ namespace Ale.AnimSimulatorSystem
                         (animActionPlayer) =>
                         {
                             // 动作完成后的回调
+                            isCompleted = true;
                             // 清除 当前正在播放的模块
                             if (_animActionPlayerPlayingList.Contains(animActionPlayer))
                                 _animActionPlayerPlayingList.Remove(animActionPlayer);
@@ -885,7 +918,14 @@ namespace Ale.AnimSimulatorSystem
                     );
                     
                     // 若动作播放成功，且还在播：起播触发的外部事件里可能已经停掉它，或结束了模拟器
-                    if (isPlaySuccess && playerClicked && playerClicked.AnimActionCurrent != null)
+                    bool isStillPlaying = isPlaySuccess && playerClicked && playerClicked.AnimActionCurrent != null;
+                    if (isStillPlaying && isCompleted)
+                    {
+                        // 停掉之后又换播了另一条。不淡出列表：那一条做完不会通知这里，淡出了就回不来。
+                        // 同一个事件里还停用过管理器、或结束又开始过的，已经算松手了，不再记
+                        if (_isLeftClickDown) _animActionPlayerReplaced = playerClicked;
+                    }
+                    else if (isStillPlaying)
                     {
                         // 记录 当前正在播放的模块
                         if (_animActionPlayerPlayingList.Contains(playerClicked) == false)
@@ -905,8 +945,10 @@ namespace Ale.AnimSimulatorSystem
                 _cursorScreenPosLast = _cursorScreenPos; // 记录 结束屏幕位置
                 _cursorWorldPosLast = _cursorWorldPos; // 记录 结束世界位置
                 
-                // 通知 正在播放的模块
-                foreach (var animActionPlayer in SnapshotPlayingList())
+                // 通知 正在播放的模块。不用快照：拖动的回调里停用管理器会走到这里，那时快照正在被遍历
+                var animActionPlayers = new List<AnimActionPlayer>(_animActionPlayerPlayingList) { _animActionPlayerReplaced };
+                _animActionPlayerReplaced = null;
+                foreach (var animActionPlayer in animActionPlayers)
                     if (animActionPlayer) animActionPlayer.OnLeftClickUp(_cursorWorldPos);
                 // 通知 悬停的模块（若不是 正在播放的模块）
                 if (_animActionPlayerHover && _animActionPlayerPlayingList.Contains(_animActionPlayerHover) == false)
@@ -941,6 +983,8 @@ namespace Ale.AnimSimulatorSystem
             // 停止会触发完成回调，回调可能改动这两张表，故另取一份。
             var animActionPlayers = new List<AnimActionPlayer>(_animActionPlayerRegisterDic.Values);
             animActionPlayers.AddRange(_animActionPlayerPlayingList);
+            animActionPlayers.Add(_animActionPlayerReplaced);
+            _animActionPlayerReplaced = null;
             foreach (var animActionPlayer in animActionPlayers)
             {
                 if (!animActionPlayer) continue;

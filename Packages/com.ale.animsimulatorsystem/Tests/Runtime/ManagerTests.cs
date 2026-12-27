@@ -109,6 +109,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             Set(_manager, "uiCanvas", _canvas);
             Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", _canvas.transform));
             Set(_manager, "uiAnimActorSkinGroupListRoot", NewRect("SkinRoot", _canvas.transform));
+            Set(_manager, "uiDisplayConfigRoot", NewRect("ConfigRoot", _canvas.transform));
             if (withCanvasGroup) Set(_manager, "uiCanvasGroup", _canvas.gameObject.AddComponent<CanvasGroup>());
             go.SetActive(true);
         }
@@ -290,6 +291,71 @@ namespace Ale.AnimSimulatorSystem.Tests
             _manager.StartAnimSimulator();
             yield return Frames(5);
             Assert.AreEqual("Hidden", ListState());
+        }
+
+        // 在「开始」事件里停掉刚播的、给同一个播放器换播另一条：做完后提示圈照常回来
+        [UnityTest]
+        public IEnumerator ActionList_ReplacedInStartedEvent_ShowsAgain()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"), Action("b"));
+            yield return Frames(5);
+            PointAt(Vector3.zero);
+            yield return Frames(2);
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, action) =>
+            {
+                if (_started.Count > 1) return;
+                player.StopCurrentAnimAction();
+                player.PlayAnimActionByType(EAnimActionSelectType.Order);
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Click(); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(2, _started.Count);
+
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+        }
+
+        // 同上，换播的是拖拽：玩家还按着，拖动照样驱动它；移到外面再松手也要收得到
+        [UnityTest]
+        public IEnumerator ReplacedByDragInStartedEvent_FollowsCursorAndRelease()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("drag", EAnimActionOperationType.Drag));
+            player.SetSelectedAnimAction(Action("a"));
+            yield return Frames(5);
+            PointAt(Vector3.zero);
+            player.SetSelectedAnimAction(Action("a"));
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, action) =>
+            {
+                if (_started.Count > 1) return;
+                player.StopCurrentAnimAction();
+                player.PlayAnimActionByType(EAnimActionSelectType.Order);
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { _manager.HandleLeftClick(true); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual("drag", player.AnimActionCurrent?.animName);
+
+            PointAt(Vector3.up * 0.8f);
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0.8f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+
+            PointAt(Vector3.zero);
+            yield return Frames(2);
+            Assert.AreEqual("Open", ListState());
         }
 #endif
 
@@ -481,6 +547,102 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.IsEmpty(Loaded());
             CollectionAssert.AreEqual(new[] { 0, 0 }, _loader.Refs.Values);
             Assert.IsFalse(_canvas.gameObject.activeSelf);
+        }
+
+        // 已经结束时再要求卸载。isDuringFade：界面还在淡出，等它淡完再卸载，角色不会突然消失
+        [UnityTest]
+        public IEnumerator Stop_HiddenThenUnload_Unloads(
+            [Values(false, true)] bool isHiddenFirst, [Values(false, true)] bool isDuringFade, [Values(false, true)] bool withCanvasGroup)
+        {
+            CreateManager(withCanvasGroup);
+            _manager.StartAnimSimulatorWithParam("A|bg");
+            _loader.Complete(0);
+            _loader.Complete(1);
+            yield return null;
+
+            _manager.StopAnimSimulator(!isHiddenFirst);
+            yield return isDuringFade ? null : new WaitForSeconds(FadeTime);
+            _manager.StopAnimSimulator();
+            yield return null;
+            if (isDuringFade && withCanvasGroup)
+            {
+                Assert.AreEqual(2, Loaded().Length, "淡出途中");
+                yield return new WaitForSeconds(FadeTime);
+            }
+            CollectionAssert.IsEmpty(Loaded());
+            CollectionAssert.AreEqual(new[] { 0, 0 }, _loader.Refs.Values);
+        }
+
+        // 画布在管理器外面，淡出途中随场景销毁：淡出的完成回调不会来了，再要求一次照样能卸载
+        [UnityTest]
+        public IEnumerator Stop_CanvasDestroyedWhileFading_UnloadsOnNextStop()
+        {
+            CreateManager();
+            _canvas.transform.SetParent(null);
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            yield return null;
+            _manager.StopAnimSimulator();
+            Object.DestroyImmediate(_canvas.gameObject);
+            yield return new WaitForSeconds(FadeTime);
+
+            _manager.StopAnimSimulator();
+            yield return null;
+            CollectionAssert.IsEmpty(Loaded());
+            Assert.AreEqual(0, _loader.Refs["actor/A.prefab"]);
+        }
+
+        // “动作做完就结束”：结束时停动作会触发完成回调，回调里又来结束一次
+        [UnityTest]
+        public IEnumerator Stop_AgainInCompleteCallback_FadesThenUnloads([Values(false, true)] bool clearAllData)
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            var player = CreatePlayer(Action("a"));
+            yield return null;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => _manager.StopAnimSimulator());
+
+            _manager.StopAnimSimulator(clearAllData);
+            yield return null;
+            Assert.AreEqual(1, Loaded().Length, "淡出途中");
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.IsEmpty(Loaded());
+            Assert.AreEqual(0, _loader.Refs["actor/A.prefab"]);
+        }
+
+        // 换场景等：角色已出现、还在加载、正隐藏着
+        [UnityTest]
+        public IEnumerator Destroy_ReleasesHandles([Values("shown", "loading", "hidden")] string when, [Values(false, true)] bool isComponentOnly)
+        {
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A|bg");
+            if (when != "loading")
+            {
+                _loader.Complete(0);
+                _loader.Complete(1);
+            }
+            yield return null;
+            if (when == "hidden")
+            {
+                _manager.StopAnimSimulator(false);
+                yield return new WaitForSeconds(FadeTime);
+            }
+
+            var go = _manager.gameObject;
+            Object.Destroy(isComponentOnly ? (Object)_manager : go);
+            yield return null;
+            CollectionAssert.AreEqual(new[] { 0, 0 }, _loader.Refs.Values);
+            if (when == "loading")
+            {
+                _loader.Complete(0);
+                _loader.Complete(1);
+            }
+            yield return new WaitForSeconds(FadeTime);
+            CollectionAssert.AreEqual(new[] { 0, 0 }, _loader.Refs.Values);
+            if (!isComponentOnly) yield break;
+            CollectionAssert.IsEmpty(go.GetComponentsInChildren<AnimActor>(true));
+            Object.Destroy(go);
         }
 
         #endregion
@@ -705,6 +867,86 @@ namespace Ale.AnimSimulatorSystem.Tests
                 yield return Frames(3);
             }
             finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(1, _started.Count);
+        }
+
+        // 按住左键时停用管理器：当作松手，重新启用后第一次点击就有效。
+        // isPlayerInside：播放器在管理器下面，停用管理器物体时跟着停用
+        [UnityTest]
+        public IEnumerator Disable_WhilePressed_ReleasesAndNextClickWorks(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(false, true)] bool isComponentOnly, [Values(false, true)] bool isPlayerInside)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a", type));
+            if (isPlayerInside) _animator.transform.SetParent(_manager.transform);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            yield return null;
+            Assert.IsNotNull(player.AnimActionCurrent);
+
+            if (isComponentOnly) _manager.enabled = false;
+            else _manager.gameObject.SetActive(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            _manager.enabled = true;
+            _manager.gameObject.SetActive(true);
+            yield return null;
+
+            _manager.HandleLeftClick(true);
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        // 例如“衣服脱掉就离开”：没有阻尼的拖拽，在「生效」里当场停用管理器
+        [UnityTest]
+        public IEnumerator Disable_InTakeEffectWhileDragging_NoError()
+        {
+            CreateManager();
+            var action = Action("a", EAnimActionOperationType.Drag);
+            action.dampingTime = 0f;
+            var player = CreatePlayer(action);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => _manager.enabled = false;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try { PointAt(Vector3.up * 2f); }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+            Assert.IsFalse(_manager.enabled);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+        }
+
+        // 配置面板展开时隐藏再开始：面板是收起的，角色照常能点
+        [UnityTest]
+        public IEnumerator ConfigPanel_ExpandedThenHidden_CollapsedOnRestart()
+        {
+            var template = NewRect("Panel", _templates.transform).gameObject.AddComponent<UIDisplayConfigPanel>();
+            var button = NewRect("Toggle", template.transform).gameObject.AddComponent<UnityEngine.UI.Button>();
+            var listGroup = NewRect("List", template.transform).gameObject.AddComponent<CanvasGroup>();
+            Set(template, "btnToggle", button);
+            Set(template, "listRoot", listGroup.transform);
+            Set(template, "listCanvasGroup", listGroup);
+            _config.uiDisplayConfigPanelPrefab = template;
+            CreateManager();
+            CreatePlayer(Action("a"));
+            _manager.StartAnimSimulator();
+            yield return null;
+            var panel = _manager.GetComponentInChildren<UIDisplayConfigPanel>();
+            panel.GetComponentInChildren<UnityEngine.UI.Button>().onClick.Invoke();
+            Assert.IsTrue(panel.IsExpanded);
+            Assert.IsTrue(_manager.IsUiCapturingInput);
+
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(FadeTime);
+            _manager.StartAnimSimulator();
+            yield return null;
+            Assert.IsFalse(panel.IsExpanded);
+            Assert.AreEqual(0f, panel.GetComponentInChildren<CanvasGroup>().alpha);
+            Assert.IsFalse(panel.GetComponentInChildren<CanvasGroup>().blocksRaycasts);
+            PointAt(Vector3.zero);
+            Click();
             Assert.AreEqual(1, _started.Count);
         }
 

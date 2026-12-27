@@ -677,18 +677,24 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f);
         }
 
+        // 只指定在管理器上、没打 MainCamera 标签的相机
+        private Camera CreatePlayerCamera()
+        {
+            var camera = new GameObject("PlayerCamera").AddComponent<Camera>();
+            camera.transform.SetParent(_manager.transform);
+            camera.transform.position = new Vector3(0f, 0f, -10f);
+            typeof(AnimSimulatorManager).GetField("playerCamera", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(_manager.GetComponent<AnimSimulatorManager>(), camera);
+            return camera;
+        }
+
         [Test]
         public void Rotate_UsesManagerCamera()
         {
             var bar = CreateManagerWithBar("exp");
             _animator = FakeAnimator.Create();
             var player = FakeActionPlayer.Create(_animator);
-            // 只指定在管理器上、没打 MainCamera 标签的相机
-            var camera = new GameObject("PlayerCamera").AddComponent<Camera>();
-            camera.transform.SetParent(_manager.transform);
-            camera.transform.position = new Vector3(0f, 0f, -10f);
-            typeof(AnimSimulatorManager).GetField("playerCamera", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(_manager.GetComponent<AnimSimulatorManager>(), camera);
+            CreatePlayerCamera();
 
             var action = DrivenAction(EAnimActionOperationType.Rotate);
             action.rotateModeAngleRangeMax = 360f;
@@ -699,6 +705,140 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             Assert.AreEqual(0.25f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.001f);
             Assert.AreEqual(2.5f, bar.ProgressValueCurrent, 0.01f);
+        }
+
+        // 光标正好停在中心点：拖拽回到起点，旋转没有角度可言、停在原处。反向的不能当成“播完了”
+        [UnityTest]
+        public IEnumerator Drag_ThroughCenter_BackToStart([Values(false, true)] bool isReverse, [Values(0f, 0.05f)] float dampingTime)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var action = DrivenAction(EAnimActionOperationType.Drag, isReverse);
+            action.dampingTime = dampingTime;
+            player.SetSelectedAnimAction(action);
+            float start = isReverse ? 1f : 0f;
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                player.OnDragMoveWS(Vector3.up * 0.5f, Vector3.zero);
+                yield return new WaitForSeconds(0.1f);
+                Assert.AreEqual(0.5f, _animator.GetAnimProgress(track), 1e-4f);
+                player.OnDragMoveWS(Vector3.zero, Vector3.zero);
+                yield return new WaitForSeconds(0.1f);
+                Assert.AreEqual(start, _animator.GetAnimProgress(track), 1e-4f);
+                player.OnDragMoveWS(Vector3.down * 0.5f, Vector3.zero);
+                yield return new WaitForSeconds(0.1f);
+
+                Assert.AreEqual(start, _animator.GetAnimProgress(track), 1e-4f);
+                Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.01f); // 去一半、回一半，合起来一份
+                Assert.AreEqual(0, effects);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        [Test]
+        public void Rotate_NoAngle_KeepsProgress([Values(false, true)] bool isReverse, [Values(false, true)] bool isCameraLost)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            var camera = CreatePlayerCamera();
+            var action = DrivenAction(EAnimActionOperationType.Rotate, isReverse);
+            action.dampingTime = 0f;
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            player.OnDragMoveWS(Vector3.right, Vector3.zero);
+            float progress = isReverse ? 0.75f : 0.25f;
+            Assert.AreEqual(progress, _animator.GetAnimProgress(track), 0.001f);
+
+            if (isCameraLost) Object.DestroyImmediate(camera.gameObject);
+            player.OnDragMoveWS(isCameraLost ? Vector3.down : Vector3.zero, Vector3.zero);
+
+            Assert.AreEqual(progress, _animator.GetAnimProgress(track), 0.001f);
+            Assert.AreEqual(2.5f, bar.ProgressValueCurrent, 0.01f);
+        }
+
+        // 到头（点击是开播）那一刻，加进度与「生效」的回调里都可能停掉或换掉动作：另一样照样要来，且只来一次
+        [UnityTest]
+        public IEnumerator ReachEnd_StoppedInCallback_EffectAndProgressBothCount(
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(0f, 0.05f)] float dampingTime, [Values(false, true)] bool isInEffect, [Values(false, true)] bool isReplace)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            _animator.Duration = 60f;
+            var player = FakeActionPlayer.Create(_animator);
+            var action = DrivenAction(type);
+            action.dampingTime = dampingTime;
+            player.SetSelectedAnimAction(action);
+            int effects = 0, fired = 0;
+            void Interrupt()
+            {
+                if (fired++ > 0) return;
+                player.SetSelectedAnimAction(Action("next", EAnimActionOperationType.Drag));
+                if (isReplace) Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                else player.StopCurrentAnimAction();
+            }
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, a) =>
+            {
+                Assert.AreSame(action, a, "换播的那条没有拉到头");
+                effects++;
+                if (isInEffect) Interrupt();
+            };
+            Action onChanged = () => { if (!isInEffect && bar.ProgressValueCurrent > 9.999f) Interrupt(); };
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            AnimSimulatorManager.OnConditionInputsChanged += onChanged;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                if (type == EAnimActionOperationType.Drag) player.OnDragMoveWS(Vector3.up, Vector3.zero);
+                yield return WaitUntil(() => fired > 0);
+                for (int i = 0; i < 5; i++) yield return null;
+
+                Assert.AreEqual(1, effects);
+                Assert.AreEqual(10f, bar.ProgressValueCurrent, 0.02f);
+                Assert.AreEqual(isReplace ? "next" : null, player.AnimActionCurrent?.animName);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= onEffect;
+                AnimSimulatorManager.OnConditionInputsChanged -= onChanged;
+            }
+        }
+
+        // 在「开始」事件里取消点击动作：它不生效，也不能让换播的那条提前生效
+        [Test]
+        public void Click_CancelledInStarted_NoEffect([Values(false, true)] bool isReplace)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator, Action("next", EAnimActionOperationType.Drag));
+            player.SetSelectedAnimAction(Action("wave"));
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            Action<AnimActionPlayer, AnimAction> onStarted = (p, a) =>
+            {
+                if (a.animName != "wave") return;
+                p.StopCurrentAnimAction();
+                if (isReplace) p.PlayAnimActionByType(EAnimActionSelectType.Order);
+            };
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                player.OnLeftClickDown(Vector3.zero);
+                Assert.AreEqual(0, effects);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= onEffect;
+                AnimActionPlayer.OnAnimActionStarted -= onStarted;
+            }
         }
 
         #endregion

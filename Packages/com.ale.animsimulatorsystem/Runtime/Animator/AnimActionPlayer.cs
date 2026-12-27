@@ -541,15 +541,8 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         public static event Action<AnimActionPlayer, AnimAction> OnAnimActionTakeEffect;
 
-        // 本次播放是否已经触发过「生效」
+        // 本次播放是否已经触发过「生效」。点击动作开播时直接触发，不用它
         private bool _isTakeEffectRaised;
-
-        private void RaiseTakeEffect()
-        {
-            if (_isTakeEffectRaised || _animActionCurrent == null) return;
-            _isTakeEffectRaised = true;
-            OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent);
-        }
 
         /// <summary>
         /// 由玩家驱动进度的动作是否拉到头 / 按到底了。
@@ -562,12 +555,13 @@ namespace Ale.AnimSimulatorSystem
             return Mathf.Approximately(target, end) && Mathf.Abs(current - end) < 0.001f;
         }
 
-        // 进度写入之后调用，到终点则触发「生效」
+        // 进度写入之后、加进度之前调用，到终点则触发「生效」。加进度的回调里可能停掉动作，放在后面就来不了了
         private void CheckProgressTakeEffect(float current)
         {
-            if (_animActionCurrent != null &&
-                IsProgressAtEnd(_animActionCurrent.actionOperationType, _animProgressDampingTarget, current, _animActionCurrent.isReverse))
-                RaiseTakeEffect();
+            if (_isTakeEffectRaised || _animActionCurrent == null ||
+                !IsProgressAtEnd(_animActionCurrent.actionOperationType, _animProgressDampingTarget, current, _animActionCurrent.isReverse)) return;
+            _isTakeEffectRaised = true;
+            OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent);
         }
 
         /// <summary>
@@ -753,22 +747,13 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="cursorWorldPos"></param>
         private void PlayAnimDragMode(Vector3 cursorWorldPos)
         {
-            // 获取 光标向量 和 动作向量
-            if (!GetCursorAndActionDirection(cursorWorldPos, out var cursorDirWs, out var actionDirWs))
-            {
-                // 无效向量，设置进度为0
-                SetAnimProgress(0f);
-                return;
-            }
-                         
+            // 获取 光标向量 和 动作向量。光标正好在中心点时投影为 0，就是起点，不必另外处理
+            GetCursorAndActionDirection(cursorWorldPos, out var cursorDirWs, out var actionDirWs);
+
             // 交互半径：actionRange 是<b>直径</b>，从中心拖到球边缘算满进度（与 Gizmos 画的青色线框一致）。
             float actionHalfRange = _animActionCurrent.actionRange * 0.5f;
-            if (actionHalfRange <= Mathf.Epsilon)
-            {
-                // 半径不为正时映射无从谈起，进度恒为 0（OnValidate 已就此告警）
-                SetAnimProgress(0f);
-                return;
-            }
+            // 半径不为正时映射无从谈起，一直停在起点（OnValidate 已就此告警）
+            if (actionHalfRange <= Mathf.Epsilon) return;
 
             // 动作轴在 XY 平面上的单位方向。本系统的操作都发生在 XY 平面上，Z 分量不参与
             // （与旋转模式同一口径）；动作轴整个指向屏幕深处时它退化为零向量，投影随之为 0。
@@ -805,13 +790,8 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="cursorWorldPos"></param>
         private void PlayAnimRotateMode(Vector3 cursorWorldPos)
         {
-            // 获取 光标向量 和 动作向量（世界空间）
-            if (!GetCursorAndActionDirection(cursorWorldPos, out _, out var actionDirWs))
-            {
-                // 无效向量，设置进度为0
-                SetAnimProgress(0f);
-                return;
-            }
+            // 获取 光标向量 和 动作向量（世界空间）。光标正好在中心点时没有角度可言，保持原进度
+            if (!GetCursorAndActionDirection(cursorWorldPos, out _, out var actionDirWs)) return;
             
             // 使用摄像机 将 世界空间向量 转换到 屏幕空间 再计算角度
             // 与点击射线用同一台相机
@@ -819,11 +799,7 @@ namespace Ale.AnimSimulatorSystem
             Camera cam = manager ? manager.PlayerCamera : Camera.main;
             if (cam == null) cam = Camera.current;
             // 检查 摄像机有效性
-            if (cam == null)
-            {
-                SetAnimProgress(0f);
-                return;
-            }
+            if (cam == null) return;
             
             // 计算 屏幕空间的 动作点（中心点 + 动作向量）
             actionDirWs.z = 0f; // 忽略 z分量
@@ -836,11 +812,7 @@ namespace Ale.AnimSimulatorSystem
             Vector2 cursorDirSs = cursorPosSc - centerPosSc;
             Vector2 actionDisSs = actionPosSs - centerPosSc;
             // 检查有效性
-            if (cursorDirSs.sqrMagnitude < Mathf.Epsilon || actionDisSs.sqrMagnitude < Mathf.Epsilon)
-            {
-                SetAnimProgress(0f);
-                return;
-            }
+            if (cursorDirSs.sqrMagnitude < Mathf.Epsilon || actionDisSs.sqrMagnitude < Mathf.Epsilon) return;
 
             // 计算 光标向量 与 动作向量 之间的 夹角。
             float signedAngleDeg = Vector2.SignedAngle(cursorDirSs, actionDisSs);
@@ -1078,10 +1050,13 @@ namespace Ale.AnimSimulatorSystem
                 animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
                 SetLinkedAnimsProgress(_animProgressDampingTarget);
                 // 修改 进度条的值。循环模式用环绕增量，直接相减会在绕回起点时多算一整份。
-                ModifyProgressBarsValue(_animActionCurrent, _animProgressIsLoop
+                // 先取出再触发「生效」：外部在那里停掉或换掉动作时，这份进度仍算给本动作
+                var animAction = _animActionCurrent;
+                float progressDelta = _animProgressIsLoop
                     ? _animProgressDampingDeltaLoop
-                    : _animProgressDampingTarget - _animProgressDampingStart);
+                    : _animProgressDampingTarget - _animProgressDampingStart;
                 CheckProgressTakeEffect(_animProgressDampingTarget);
+                ModifyProgressBarsValue(animAction, progressDelta);
             }
         }
 
@@ -1101,6 +1076,7 @@ namespace Ale.AnimSimulatorSystem
 
             int trackIndex = GetCurrentAnimActionTrackIndex();
             var animData = _animDataCurrent;
+            var animAction = _animActionCurrent;
 
             // 快照本次的插值参数，避免回调里读到后续调用改写过的字段
             float progressStart = _animProgressDampingStart;
@@ -1141,19 +1117,19 @@ namespace Ale.AnimSimulatorSystem
                     // 更新 当前进度值。先记后加：加进度的回调里可能换了动作，之后再写会盖掉新动作的起点
                     float progressPrev = _animProgressDampingCurrent;
                     _animProgressDampingCurrent = progressNew;
-                    // 修改 进度条的值
+                    CheckProgressTakeEffect(progressNew);
+                    // 修改 进度条的值。上一句里外部可能停掉或换掉了动作，这份进度仍算给本动作
                     if (isProgressLoop)
                     {
                         // 进度绕回起点时，规整后的两个进度相减约为 ±1，会多算一整份。改用这一帧沿环绕路径走过的量。
                         float tDelta = t - tPrev;
                         tPrev = t;
-                        ModifyProgressBarsValue(_animActionCurrent, deltaLoop * tDelta);
+                        ModifyProgressBarsValue(animAction, deltaLoop * tDelta);
                     }
                     else
                     {
-                        ModifyProgressBarsValue(_animActionCurrent, progressNew - progressPrev);
+                        ModifyProgressBarsValue(animAction, progressNew - progressPrev);
                     }
-                    CheckProgressTakeEffect(progressNew);
                 },
                 EToolkitEase.Linear, unscaled: false,
                 onComplete: () => _animProgressDampingHandle = default,
@@ -1482,10 +1458,12 @@ namespace Ale.AnimSimulatorSystem
             if (animAction.actionOperationType == EAnimActionOperationType.Click)
                 ModifyProgressBarsValue(animAction, 1f);
 
+            var animData = _animDataCurrent;
             OnAnimActionStarted?.Invoke(this, animAction);
-            // 点击开播即生效；拖拽、按压要等进度到头，见 CheckProgressTakeEffect
-            if (animAction.actionOperationType == EAnimActionOperationType.Click)
-                RaiseTakeEffect();
+            // 点击开播即生效；拖拽、按压要等进度到头，见 CheckProgressTakeEffect。
+            // 在「开始」事件里停掉或换掉的不生效；更早在加进度的回调里停掉的照样生效，所以认这次的 animAction
+            if (animAction.actionOperationType == EAnimActionOperationType.Click && _animDataCurrent == animData)
+                OnAnimActionTakeEffect?.Invoke(this, animAction);
             
             return true;
         }

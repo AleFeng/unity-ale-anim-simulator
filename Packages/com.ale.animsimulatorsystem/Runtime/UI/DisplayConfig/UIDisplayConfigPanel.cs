@@ -65,9 +65,9 @@ namespace Ale.AnimSimulatorSystem
         {
             AnimSimulatorManager.OnUiDisplayConfigChanged -= OnUiDisplayConfigChanged;
 
-            // 面板随 Canvas 一起被关掉时，输入独占标志必须撤掉——否则角色就永远点不动了。
-            var manager = AnimSimulatorManager.Instance;
-            if (manager) manager.IsUiCapturingInput = false;
+            // 面板随 Canvas 一起被关掉时直接收起，输入独占标志随之撤掉——否则角色就永远点不动了。
+            // 只撤标志不收起的话，再次显示时面板还展开着，拖滑条会穿透到角色身上。
+            ApplyExpanded(false, animate: false);
         }
 
         /// <summary>收起配置列表。</summary>
