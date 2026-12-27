@@ -19,7 +19,7 @@ Ale Anim Simulator System 是一款面向 `Unity` 的 **2D 动画模拟器插件
 它用一个 `AnimSimulatorConfig` 资产集中配置**背景与角色的资源路径、动作列表 / 皮肤列表 / 进度条的 UI 预制体、等级进度条与动作进度条**；角色预制体上则用 `AnimActionPlayer` 在身体的各个位置摆放「可操作点」，每个点挂一组动画动作。等级作为动作与皮肤的**解锁条件**，进度值作为动作的**播放条件**，再配上可分组的自定义换装，构成一套完整的养成 / 互动循环。
 面向**策划**：全部配置在 Inspector 与 ScriptableObject 上完成，无需写代码；动画与皮肤一律按**字符串名**指定，**三个后端使用相同的命名规则**，因此同一份动作 / 皮肤组配置对 Spine、Live2D 与 Unity 自带动画都成立。
 
-![alt text](Packages/com.ale.animsimulatorsystem/Docs~/image-51.png)
+![alt text](Packages/com.ale.animsimulatorsystem/Docs~/image-51.jpg)
 
 ## 📜 目录
 - [Ale Anim Simulator System - 动画模拟器系统](#ale-anim-simulator-system---动画模拟器系统)

@@ -90,7 +90,7 @@
 动作进度条、等级进度条的配置，等级解锁 动画动作，进度触发 动画动作等。\
 换装系统的配置，皮肤的分组，解锁条件，选择方式等。
 
-![alt text](Docs~/image-43.png)
+![alt text](Docs~/image-43.webp)
 
 - 示例场景（Demo）以 **UPM 的 Sample 形式随包分发**，需要先导入才会出现在工程里。
   - 导入：菜单 `Window > Package Manager` → 左侧选中 **Anim Simulator System** → 右侧 **Samples** 页 → 点击 `Anim Simulator System Demo` 的 [Import]。
@@ -104,26 +104,26 @@
 
 <video controls="" poster="" src="https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4" ></video>
 
-![alt text](Docs~/image-59.png)
+![alt text](Docs~/image-59.webp)
 
 - 示例视频
   - 可以在 [视频链接](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)
     中，点击 [View raw]按钮，下载视频 进行观看。
 
-![alt text](Docs~/image-51.png)
+![alt text](Docs~/image-51.jpg)
 
 - 示例场景的配置
   - 示例场景里那套 动画模拟器 的完整配置，具有很多参考价值。
-    ![alt text](Docs~/image-52.png)
+    ![alt text](Docs~/image-52.jpg)
   - 在场景的AnimSimulatorManager预制体上，配置了AnimSimulatorConfig(动画模拟器配置)的文件，上面对 背景、角色、动画动作的播放器、皮肤组、等级进度条、动作进度条等项目，做了详细的配置。
-    ![alt text](Docs~/image-60.png)
+    ![alt text](Docs~/image-60.jpg)
   - 在角色的预制体上，配置了多个 动画动作的播放器，用于指定 角色身上每个位置 可以播放的 动画动作。例如，在头部配置摸头的动画，在身体配置空闲与走路的动画。之后通过玩家操作，在不同的动画之间进行切换与操作。
 
 # 正式项目的资产布局
 
 上面的示例场景 仅作为功能的演示，导入后归你的工程所有、可以随意改动。但**不建议直接在 Sample 目录里长出正式内容**——`Assets\Samples\` 是 Package Manager 的导入落点，重新导入或升级包时容易被覆盖或产生重复副本。正式的游戏资产请另建目录存放。
 
-![alt text](Docs~/image-11.png)
+![alt text](Docs~/image-11.webp)
 
 下面是一份**建议布局**（不是既存目录，需要自己建）。它与本文档其余章节的示例路径一致，照着摆能少改几处配置：
 
@@ -141,37 +141,37 @@
 通过最简洁的流程，快速熟悉 动画模拟器系统。\
 而关于 详细的配置方法，会在之后的教程中 逐一进行解说。
 
-![alt text](Docs~/image-43.png)
+![alt text](Docs~/image-43.webp)
 
 - 打开示例场景。
   - 按上面 [示例场景](#示例场景) 一节的步骤，先从 Package Manager 的 Samples 页导入 Demo。
   - 打开导入后的 `Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\` 里的 `AnimSimulatorSystemDemo_Spine.unity` 或 `AnimSimulatorSystemDemo_Live2D.unity` 场景。
   - 在示例场景中，可以直接点击运行游戏，测试 动画模拟器系统 的功能。
 
-![alt text](Docs~/image-61.png)
+![alt text](Docs~/image-61.webp)
 
 - Spine或Live2D 动画资源的导入。
   - 首先需要将 美术制作好的Spine或Live2D的动画资源，导入到Unity中，并制作成 预制体。
   - Spine或Live2D 动画资源的导入 与 预制体的制作方法，见下面的 [资源导入](#资源导入) 一节。
-    ![alt text](Docs~/image-62.png)
+    ![alt text](Docs~/image-62.webp)
   - 动画角色的预制体，需要能按 AnimSimulatorConfig(动画模拟器配置)的 `ActorAddressableFolder` 这个 **Addressable 地址前缀**取到——演示样例登记后是 `AnimSimulator/Assets/Actors/`（欢迎窗口有一键登记按钮），正式项目改成自己资产的地址即可，改法见下面的 [资源文件路径](#资源文件路径) 一节。
   - 动画资源的文件 一般会有很多，建议在 Actors 文件夹中 再新建一个文件夹，放置每个角色的 动画资源与预制体，并按照 角色的分类进行 命名与整理。
 
-![alt text](Docs~/image-64.png)
+![alt text](Docs~/image-64.webp)
 
 - 挂载 AnimActor组件。
   - 双击刚制作好的 角色预制体，打开 预制体编辑模式。
   - 在 Hierarchy面板中 选中 角色预制体的 根物体，在 Inspector面板中 点击 [Add Component]按钮，添加 AnimActor组件。
   - 将角色的动画控制器（Spine 角色是 **SpineAnimator**，Live2D 角色是 **Live2DAnimator**，用 Unity 自带动画的角色是 **UnityAnimator**），拖拽到 AnimActor组件的 **Animator(动画控制器)** 栏中。组件一般会 自动寻找并挂载，可以再次确认。
 
-![alt text](Docs~/image-63.png)
+![alt text](Docs~/image-63.webp)
 
 - 放置 AnimActionPlayer(动画动作播放器)。
   - 将 Demo 中的 `Assets\UI\AnimActionPlayer\AnimActionPlayer.prefab` 预制体（导入 Sample 后位于 `Assets\Samples\Anim Simulator System\<版本号>\...` 下），拖拽放置到 角色预制体中。
   - 也可以自己手动创建空物体，并挂载 AnimActionPlayer组件 与 SphereCollider组件 来完成。只是通过预制体的方式，能够直接使用 已经配置好的 组件与参数，节省了配置的时间。
   - 将角色的动画控制器（SpineAnimator / Live2DAnimator / UnityAnimator），拖拽到 AnimActionPlayer组件的 **Animator(动画控制器)** 栏中。组件一般会 自动寻找并挂载，可以再次确认。
 
-![alt text](Docs~/image-65.png)
+![alt text](Docs~/image-65.webp)
 
 - 配置 AnimActionPlayer(动画动作播放器)。
   - 通过 SphereCollider组件的 Radius(半径)参数，来调整 玩家进行交互操作的 范围大小。
@@ -179,7 +179,7 @@
   - 将 AnimActionPlayer组件的 Anim Action Player Type(动画动作播放器类型)设置成 Operate(操作)。表示这个 动画动作播放器 是通过玩家操作 来触发动画动作的，玩家在操作时会有一个选择列表 来选择想要触发的 动画动作。
     - 若希望「点一下就随机播一个、不铺开列表」，改设成 Random(点击随机) 即可，其余配置不变。
 
-![alt text](Docs~/image-66.png)
+![alt text](Docs~/image-66.webp)
 
 - 添加 动画动作。
   - 在 AnimActionPlayer组件的 Anim Actions(动画动作列表)中，点击右下角的[+][-]按钮，在列表末尾 增加一个 动画动作条目。
@@ -187,11 +187,11 @@
   - 将 Action Operation Type(动作操作类型)设置成 Click(点击)。表示这个 动画动作 是通过玩家点击 来触发的。
   - 在 **Anim Name(动画名称)** 栏中，填写这个动作要播放的动画名，例如“dress-up”。这个名字就是在 Spine 或 Live2D 中制作动画时起的名字（Unity 后端则是动画查找表里登记的名字），**三个后端使用相同的命名规则**。
 
-![alt text](Docs~/image-67.png)
+![alt text](Docs~/image-67.webp)
 
 - 测试 动画动作。
   - 返回到 场景中，点击 AnimSimulatorManager 物体，在Inspector面板中的 Test Actor Name(测试角色名称)栏中，填写之前制作的 Actors文件夹中的 角色预制体的名称，因为放置在文件夹中，所以需要填写文件夹名称+预制体名称，例如 "Actor_Test_1/Actor_Test_1"。
-    ![alt text](Docs~/image-68.png)
+    ![alt text](Docs~/image-68.jpg)
   - 点击上方最左边的[开始]按钮，运行游戏。在Game面板中，动画动作播放器的位置 会显示一个 白色的提示圈，当光标移到 提示圈范围内时，会显示 配置的动画动作列表。
   - 通过鼠标的滚轮，可以在 动画动作列表中 进行切换。切换到列表的最上方，就会显示出 刚配置的动画动作，鼠标单击 就可以触发这个动画动作的播放。
 
@@ -509,7 +509,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 背景、角色预制体的 文件夹路径、动画动作播放器、进度条、皮肤列表的UI样式 等。都可以在 AnimSimulatorConfig(动画模拟管理器配置)文件中进行配置。
 
-![alt text](Docs~/image-69.png)
+![alt text](Docs~/image-69.webp)
 
 - 创建 AnimSimulatorConfig(动画模拟管理器配置)文件。
   - 在 Project面板中，鼠标右键 打开操作菜单，点击 `Create > Ale > AnimSimulator System > AnimSimulator Config` 来创建一个 AnimSimulatorConfig文件。
@@ -517,7 +517,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 ## 动画模拟管理器
 
-![alt text](Docs~/image-70.png)
+![alt text](Docs~/image-70.webp)
 
 - AnimSimulatorConfig，需要配置在 AnimSimulatorManager(动画模拟管理器) 预制体上进行。
   - 将创建好的 AnimSimulatorConfig(动画模拟管理器配置)文件，拖拽到 AnimSimulatorManager预制体的 Inspector面板中的AnimSimulatorConfig栏中，作为它的 配置文件 进行使用。
@@ -550,13 +550,13 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 > 多相机 / 分屏 / RenderTexture 的工程更要显式指定：`Camera.main` 只会挑到打了标签的那一台，未必是渲染角色的那台。
 
-![alt text](Docs~/image-71.png)
+![alt text](Docs~/image-71.webp)
 
 - 场景中的所有物体 会显示在 Hierarchy 面板中，蓝色的物体代表是预制体，鼠标右键 场景中的预制体，点击操作菜单中的[Prefab > Select Asset]就能在 Project 面板中，快速找到并选中 预制体的源文件。
 
 ## 资源文件路径
 
-![alt text](Docs~/image-72.png)
+![alt text](Docs~/image-72.webp)
 
 - 背景、角色的资源位置，在 AnimSimulatorConfig 中配置。只有登记在 指定地址下的 美术资源，才可以在 动画模拟器系统中 进行配置与使用。
   - BackgroundAddressableFolder：背景资产的 **Addressable 地址前缀**。
@@ -569,14 +569,14 @@ animator.PlaybackRate = 1f;   // 恢复原速
 ## 动画动作播放器 配置
 
 动画动作播放器 相关的配置，在这里可以替换 动作列表的UI样式。
-![alt text](Docs~/image-73.png)
+![alt text](Docs~/image-73.webp)
 
 - Ui Anim Action List Prefab：动画动作列表的 UI预制体。可以替换成 自己制作的 UI预制体，来修改动画动作列表的 UI样式。
   - 点击右侧配置的文件，就可以在 Project面板中，快速找到当前的预制体的源文件。
   - 建议将新制作的UI预制体，放置在 Assets/ProductAssets/AnimSimulator/UI/ 文件夹中，进行分类整理。
   - 建议直接复制整个AnimActionList文件夹，因为UI预制体通常还会制作 UI动画、特效等相关的资源文件，这样能够保持UI预制体的 相关资源文件的完整性。
 
-![alt text](Docs~/image-74.png)
+![alt text](Docs~/image-74.webp)
 
 - 在复制出来的新的UI预制体上，进行修改来完成UI样式的替换。例如，替换图片、调整排版、修改动画效果等。
   - 单个 动画动作的条目UI，是制作在 UIAnimActionListBox 预制体中的，需要在这个预制体上进行修改。
@@ -585,14 +585,14 @@ animator.PlaybackRate = 1f;   // 恢复原速
 ## 动画角色皮肤组 配置
 
 动画角色皮肤组 相关的配置，在这里可以替换 皮肤列表的UI样式。
-![alt text](Docs~/image.png)
+![alt text](Docs~/image.webp)
 
 - Ui Anim Actor Skin Group List Prefab：动画角色皮肤组列表的 UI预制体。可以替换这个UI预制体，来修改 UI样式。
   - 点击右侧配置的文件，就可以在 Project面板中，快速找到当前的预制体的源文件。
   - 建议将新制作的UI预制体，放置在 Assets/ProductAssets/AnimSimulator/UI/ 文件夹中，进行分类整理。
   - 建议直接复制整个 AnimActorSkinList文件夹，因为UI预制体通常还会制作 UI动画、特效等相关的资源文件，这样能够保持UI预制体的 相关资源文件的完整性。
 
-![alt text](Docs~/image-1.png)
+![alt text](Docs~/image-1.webp)
 
 - Ui Anim Actor Skin Group List组件，是动画角色皮肤组列表的 核心组件。
   - UI Anim Actor Skin Group Tab Prefab：动画角色皮肤组标签的 UI预制体。所有的Tab标签 都会根据 [角色的皮肤组配置](#皮肤组) 并使用这个预制体来自动生成。可以替换这个UI预制体，来修改UI样式。
@@ -600,7 +600,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Scrolling List Skin Group：动画角色皮肤组的 滚动列表组件。通常不需要修改。
   - Ui Anim Actor Skin List Bank：动画角色皮肤组的 滚动列表数据。通常不需要修改。
 
-![alt text](Docs~/image-2.png)
+![alt text](Docs~/image-2.webp)
 
 - UI Anim Actor Skin Group Tab组件，是动画角色皮肤组标签的 核心组件。
   - 制作自定义的Tab标签UI预制体时，建议直接从这个预制体进行复制，再修改UI样式。
@@ -612,7 +612,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Go Is Unselected：未选中状态的标记物体。当Tab标签未被选中时，这个物体会被激活显示。
   - Btn Skin Group Tab：皮肤组标签的按钮。通常不需要替换。可以调整这个按钮组件的大小、位置等，来修改按钮的可点击范围。
 
-![alt text](Docs~/image-3.png)
+![alt text](Docs~/image-3.webp)
 
 - Circular Scrolling List组件，是动画角色皮肤组的 滚动列表组件。
   - ScrollingListSkinGroup物体上，挂载了 Circular Scrolling List组件。可以在这个组件上，替换 Box Prefab(单个皮肤选项的 UI预制体)，来修改 UI样式。调整 列表的 排版、方向、滚动效果等。
@@ -641,7 +641,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Box Movement Curve：UI预制体 移动曲线。修改UI预制体的 移动方式，X轴是持续时间(秒)，Y轴是 滚动方向上的位置。
     - 例如，将曲线调整成 先降后升的形状，在鼠标滚轮 向下滚动列表，在持续时间内，列表会先向上(反方向)滚动一小段距离，再向下滚动到目标位置，形成一个先退后进的移动效果。
 
-![alt text](Docs~/image-4.png)
+![alt text](Docs~/image-4.webp)
 
 - UI Anim Actor Skin Box组件，是动画角色皮肤组中，单个皮肤选项的 核心组件。
   - 制作自定义的单个皮肤选项UI预制体时，建议直接从这个预制体进行复制，再修改UI样式。
@@ -654,13 +654,13 @@ animator.PlaybackRate = 1f;   // 恢复原速
 ## 进度条 配置
 
 进度条相关的 配置，在这里可以替换 进度条的UI样式。
-![alt text](Docs~/image-5.png)
+![alt text](Docs~/image-5.webp)
 
 - Ui Progress Bar View Prefab：进度条UI视口的预制体。可以替换成 自己制作的 UI预制体，来修改进度条的 UI样式。
   - 点击右侧配置的文件，就可以在 Project面板中，快速找到当前的预制体的源文件。
   - 建议将新制作的UI预制体，放置在 Assets/ProductAssets/AnimSimulator/UI/ 文件夹中，进行分类整理。
   - 建议直接复制整个UIProgressBarView预制体，因为UI预制体通常还会制作 UI动画、特效等相关的资源文件，这样能够保持UI预制体的 相关资源文件的完整性。
-    ![alt text](Docs~/image-6.png)
+    ![alt text](Docs~/image-6.webp)
   - Ui Groups：进度条UI的分组。可以根据需求，配置多个不同的 进度条分组，分布在不同的排版位置。
     - Ui Group Name：分组名称。这个名称 仅用于配置文件之间的识别与指定。游戏中不显示。
     - Ui Group Root：分组根物体。自动生成的 进度条UI 会放置在这个物体下。可以调整这个物体的位置、排版等，来修改UI样式。
@@ -668,7 +668,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 ### 等级进度条 配置
 
 随着玩家的操作 或其他系统的养成，会获得经验值，经验值的积累会提升等级，而等级的提升一般会作为解锁条件，来解锁更多的 动画动作、皮肤等内容。经验也可以减少，减到 0 为止，不会降级。
-![alt text](Docs~/image-7.png)
+![alt text](Docs~/image-7.webp)
 
 - Ui Level Progress Bar Default：默认的 等级进度条UI预制体。可以替换成 自己制作的 UI预制体，来修改等级进度条的 UI样式。
   - 每个 等级进度条还可以 单独配置不同的 UI预制体，来修改UI样式。但未单独配置时，会默认使用这里配置的 UI预制体。
@@ -688,7 +688,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Ui Level Progress Bar：等级进度条UI预制体。可以单独配置 不同的等级进度条UI预制体，来修改UI样式。未单独配置时，会默认使用 Ui Level Progress Bar Default中配置的 UI预制体。
   - Exp Curve Configs：等级经验曲线配置。可以单独配置 不同的等级经验曲线配置文件，来修改 等级所需经验的 增长曲线。未单独配置时，会默认使用 Level Exp Curve Configs Default中配置的 等级经验曲线配置文件。
 
-![alt text](Docs~/image-8.png)
+![alt text](Docs~/image-8.webp)
 
 - UI Level Progress Bar组件，是等级进度条UI预制体中的 核心组件。
   - Txt Name：文本组件，名称（`TMP_Text`）。通常不需要修改。点击已配置的内容，就可以在Hierarchy面板中，快速选中这个物体。直接修改 文本的排版、颜色、大小等，来修改UI样式。显示的文本内容，会根据 [等级进度条 配置](#等级进度条-配置) 的 Ui Display Name(显示名称)进行替换。
@@ -700,7 +700,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 随着玩家的操作 或道具的使用，会获得进度值，进度值会逐渐积累。当进度值达到 指定的数值时，就会触发一个动画动作，并消耗 指定的进度值。\
 例如，玩家通过持续的操作，可以积累“快乐值”。当“快乐值”达到100时，就会自动触发角色的“跳舞动作”，并消耗掉“快乐值”。
-![alt text](Docs~/image-9.png)
+![alt text](Docs~/image-9.webp)
 
 - Ui Action Progress Bar Default：默认的 动作进度条UI预制体。可以替换成 自己制作的 UI预制体，来修改动作进度条的 UI样式。
   - 每个 动作进度条还可以 单独配置不同的 UI预制体，来修改UI样式，但未单独配置时，会默认使用这里配置的 UI预制体。
@@ -731,7 +731,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
     - Progress Value Consumed：进度值 消耗。触发这个动画动作的播放后，需要消耗的进度值。
   - Conditions：条件（2.10.0 起）。全部满足时才显示这条进度条并累积进度；不满足时隐藏，已有进度保留、不再增加。留空即为无条件。写法与动画动作的 [Conditions](#动画动作列表) 相同。
 
-![alt text](Docs~/image-10.png)
+![alt text](Docs~/image-10.webp)
 
 - UI Action Progress Bar组件，是动作进度条UI预制体中的 核心组件。
   - Txt Name：文本组件，名称（`TMP_Text`）。通常不需要修改。点击已配置的内容，就可以在Hierarchy面板中，快速选中这个物体。直接修改 文本的排版、颜色、大小等，来修改UI样式。显示的文本内容，会根据 [动作进度条 配置](#动作进度条-配置) 的 Ui Display Name(显示名称)进行替换。
@@ -747,7 +747,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 角色预制体 需要放置在 系统配置中 [资源文件路径](#资源文件路径) 中指定的角色文件夹路径下，才可以在动画模拟器系统中进行配置与使用。\
 
-![alt text](Docs~/image-75.png)
+![alt text](Docs~/image-75.webp)
 
 - 角色预制体的根物体，需要挂载 AnimActor组件。
   - AnimActor组件 是角色预制体的核心组件，负责管理角色的动画状态、皮肤等动画相关的功能。
@@ -771,7 +771,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 ## 动画动作播放器
 
-![alt text](Docs~/image-77.png)
+![alt text](Docs~/image-77.webp)
 
 - AnimActionPlayer(动画动作播放器)，用于配置 角色身上可以被 玩家操作的动画动作。
   - 可以将 AnimActionPlayer预制体，直接拖拽放置到 角色预制体中。也可以自己手动创建空物体，并挂载 AnimActionPlayer组件(SphereCollider组件通常会自动添加)来完成。通过预制体的方式，能够直接使用 已经配置好的 组件与参数，节省了配置的时间。
@@ -818,7 +818,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 ### 动画动作列表
 
-![alt text](Docs~/image-78.png)
+![alt text](Docs~/image-78.webp)
 
 - Anim Actions：动画动作列表。配置了这个动画动作播放器中，所有的动画动作选项。每个动画动作选项，代表一个可触发的动画动作。
   - Action Name：动作名称。这个名称 仅用于配置文件之间的识别与指定。UI中显示的名称，需要在 UiDisplayActionName(显示动作名称)中进行设置。
@@ -854,7 +854,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
     - 联动动画的轨道**必须与主动画不同**，同轨会互相顶替（选中组件时会告警）。
     - 动作何时结束只由主动画决定：比主动画短的单次联动动画先自行播完，比它长的随主动画一起被停掉。
 
-    ![alt text](Docs~/image-79.png)
+    ![alt text](Docs~/image-79.webp)
   - 下面两个参数在**随机抽样**时生效，两处随机都用它们：动画动作播放器的类型设为 Random(点击随机)，以及 [动作进度条配置](#动作进度条-配置) 里 Anim Action Select Type 设为 Random(随机)。
   - Random Type Weight：随机权重。权重值越大，被随机到的概率就越大。随机概率 = 这个动画动作的权重值 / 所有动画动作的权重值总和。例如，两个动画动作，动画动作A的权重值是10，动画动作B的权重值是40，那么动画动作A被随机到的概率就是10/(10+40)=20%，动画动作B被随机到的概率就是40/(10+40)=80%。
   - Random Type Play Limit：限制播放次数。这个动画动作可以被播放的最大次数，达到这个次数后，就不会再被随机到。设置为0则不限制。
@@ -868,7 +868,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Press Mode Anim Release Speed：按压模式 动画松开速度。在松开时 动画进度 下降的速度倍率，默认为1.0。
   - Press Mode Anim Action Stop Delay：按压模式 动画动作停止延迟时间（秒），按压松开 并不进行操作后，等待一段时间 再停止动作。
 
-    ![alt text](Docs~/image-80.png)
+    ![alt text](Docs~/image-80.webp)
   - Progress Bar Configs：进度条 配置组。动作关联的 进度条 配置组，对进度条 进行操作。
     - Progress Name：进度条名称。指定关联的 进度条名称。进度条需要在 系统配置的 [进度条配置](#进度条-配置) 中进行配置。
     - Progress Modify Value：进度条 修改值。完成一次动画动作，对进度条 进行增加或减少的值。配置为负数时，就会对进度条进行减少。
