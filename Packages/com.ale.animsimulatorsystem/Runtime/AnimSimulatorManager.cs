@@ -742,6 +742,7 @@ namespace Ale.AnimSimulatorSystem
         private bool _isRightClickDown; // 是否 右键按下
         private bool _isPressOnUi; // 这一次左键 是否按在界面上
         private bool _isHoverBlockedByUi; // 上次刷新悬停时，光标下的模块 是否被界面盖住
+        private GameObject _selectUi; // 让玩家挑动作时，光标下的界面元素：多半就是打开列表的那个按钮
         private readonly List<RaycastResult> _uiRaycastResults = new List<RaycastResult>();
 
         /// <summary>右键当前是否处于按下状态。本系统自身不消费右键，此状态供上层业务取用。</summary>
@@ -854,7 +855,7 @@ namespace Ale.AnimSimulatorSystem
                 // 获取 AnimActionPlayer组件
                 animActionPlayerFound = hit.GetComponent<AnimActionPlayer>();
             // 上面盖着能操作的界面，当作没有悬停在它上面
-            _isHoverBlockedByUi = animActionPlayerFound && IsCursorOnUi();
+            _isHoverBlockedByUi = animActionPlayerFound && IsCursorOnUi(animActionPlayerFound);
             if (_isHoverBlockedByUi) animActionPlayerFound = null;
             // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
             ReplaceAnimActionPlayer(animActionPlayerFound);
@@ -863,21 +864,30 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 光标下最上层的界面元素能不能操作：它或它的父级响应点击、按下或拖拽。
         /// 只是一张图片的不算；动作列表也不算，它本来就盖在角色的热点上。
+        /// 正等玩家挑动作时，打开列表的那个按钮也不算：播放器就挪在它底下，光标还没离开它，原地再点一下就是挑。
         /// </summary>
-        private bool IsCursorOnUi()
+        /// <param name="animActionPlayer">光标下的播放器，没有则为 null</param>
+        private bool IsCursorOnUi(AnimActionPlayer animActionPlayer)
+        {
+            var uiCursor = GetCursorUi();
+            return uiCursor && !(uiCursor == _selectUi && animActionPlayer && animActionPlayer.IsSelecting);
+        }
+
+        // 光标下最上层、能操作的界面元素。没有则为 null
+        private GameObject GetCursorUi()
         {
             var eventSystem = EventSystem.current;
-            if (!eventSystem) return false;
+            if (!eventSystem) return null;
 
             eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = _cursorScreenPos }, _uiRaycastResults);
             // 相机上挂着物理射线检测器时，最上层可能就是角色自己
-            if (_uiRaycastResults.Count == 0 || !(_uiRaycastResults[0].module is GraphicRaycaster)) return false;
+            if (_uiRaycastResults.Count == 0 || !(_uiRaycastResults[0].module is GraphicRaycaster)) return null;
 
             var uiTop = _uiRaycastResults[0].gameObject;
-            if (uiTop.GetComponentInParent<UIAnimActionList>()) return false;
-            return ExecuteEvents.GetEventHandler<IPointerClickHandler>(uiTop) ||
-                   ExecuteEvents.GetEventHandler<IPointerDownHandler>(uiTop) ||
-                   ExecuteEvents.GetEventHandler<IDragHandler>(uiTop);
+            if (uiTop.GetComponentInParent<UIAnimActionList>()) return null;
+            var uiHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(uiTop);
+            if (!uiHandler) uiHandler = ExecuteEvents.GetEventHandler<IPointerDownHandler>(uiTop);
+            return uiHandler ? uiHandler : ExecuteEvents.GetEventHandler<IDragHandler>(uiTop);
         }
         
         /// <summary>
@@ -893,7 +903,7 @@ namespace Ale.AnimSimulatorSystem
                 // 左键按下
                 _isLeftClickDown = true;
                 // 光标没动，界面也可能刚弹出或刚收起，悬停的结果就过时了
-                _isPressOnUi = IsCursorOnUi();
+                _isPressOnUi = IsCursorOnUi(_animActionPlayerHover);
                 if (_isPressOnUi != _isHoverBlockedByUi) RefreshHover();
                 _cursorScreenPosLast = _cursorScreenPos; // 记录 起始屏幕位置
                 _cursorWorldPosLast = _cursorWorldPos; // 记录 起始世界位置
@@ -962,8 +972,8 @@ namespace Ale.AnimSimulatorSystem
                         // 按操作类型 播一次操作提示。必须在淡出之前取——
                         // 提示读的是本次真正播放的那一条（Random 类型是当场随机抽的，不等于列表选中项）。
                         PlayOperationTip(playerClicked, playerClicked.AnimActionCurrent);
-                        // 淡出 动画动作列表
-                        FadeAnimActionList(playerClicked, false);
+                        // 淡出 动画动作列表。「开始」的回调里又让玩家挑的，列表得留着
+                        if (!playerClicked.IsSelecting) FadeAnimActionList(playerClicked, false);
                     }
                 }
             }
@@ -1154,7 +1164,10 @@ namespace Ale.AnimSimulatorSystem
             
             // 强制设置为 允许操作时，再次进行设置
             if (isForceCanOperate && _animActionPlayerHover)
+            {
                 _animActionPlayerHover.SetIsCanOperate(true, true);
+                _selectUi = GetCursorUi();
+            }
         }
         
         /// <summary>
@@ -1163,17 +1176,19 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="animActionPlayerName">动画动作播放器 名称</param>
         /// <param name="animActionSelectType">动画动作 选择类型</param>
         /// <param name="onActionStart">动画动作 开始的回调</param>
+        /// <param name="canPlaySelected">仅「选择」类型：玩家挑中动作的那一刻再问一次能不能播，不能则不播</param>
         public void PlayAnimActionPlayerByType
         (
             string animActionPlayerName, 
             EAnimActionSelectType animActionSelectType,
-            Action<AnimActionPlayer> onActionStart = null
+            Action<AnimActionPlayer> onActionStart = null,
+            Func<bool> canPlaySelected = null
         )
         {
             // 获取 指定的 动画动作播放器
             if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out var animActionPlayer))
                 // 播放 动画动作
-                animActionPlayer.PlayAnimActionByType(animActionSelectType, null, onActionStart);
+                animActionPlayer.PlayAnimActionByType(animActionSelectType, null, onActionStart, canPlaySelected);
             else
                 AnimSimLog.Warn(this, $"未找到名称为 '{animActionPlayerName}' 的 动画动作播放器，请检查 注册情况。");
         }
@@ -1182,10 +1197,10 @@ namespace Ale.AnimSimulatorSystem
         private readonly HashSet<string> _unknownPlayerNameWarned = new HashSet<string>();
 
         /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。</summary>
-        internal bool CanAutoPlay(string animActionPlayerName)
+        internal bool CanAutoPlay(string animActionPlayerName, out AnimActionPlayer animActionPlayer)
         {
             animActionPlayerName ??= string.Empty; // 用代码建的配置可能没填
-            if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out var animActionPlayer))
+            if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out animActionPlayer))
                 return animActionPlayer && !animActionPlayer.IsBusy;
 
             // 一个播放器都没有，是角色还没加载或正隐藏着，不算名字写错
@@ -1206,6 +1221,8 @@ namespace Ale.AnimSimulatorSystem
             {
                 // 将AnimActionPlayer移动到鼠标的位置。
                 animActionPlayer.transform.position = _cursorWorldPos;
+                // 碰撞体默认要等下一次物理更新才跟上，这之前光标一动，射线就打不中它，列表会当场收起
+                Physics.SyncTransforms();
                 // 将对应的 动画动作列表UI 也移动到光标位置
                 if (_animActionPlayerToUIListDic != null &&
                     _animActionPlayerToUIListDic.TryGetValue(animActionPlayer, out var animActionListInstance))
@@ -1224,6 +1241,7 @@ namespace Ale.AnimSimulatorSystem
         public void FadeAnimActionList(AnimActionPlayer animActionPlayer, bool isFadeIn, bool isForceFadeIn = false)
         {
             if (!animActionPlayer) return;
+            if (!isFadeIn) animActionPlayer.CancelSelect(); // 列表收起，就挑不了了
 
             // 获取 对应的 动画动作播放器 列表实例
             if (_animActionPlayerToUIListDic == null ||
@@ -1264,6 +1282,7 @@ namespace Ale.AnimSimulatorSystem
         public void OpenCloseAnimActionList(AnimActionPlayer animActionPlayer, bool isOpen, bool isForceOpen = false)
         {
             if (!animActionPlayer) return;
+            if (!isOpen) animActionPlayer.CancelSelect(); // 列表收起，就挑不了了
 
             // 获取 对应的 动画动作播放器 列表实例
             if (_animActionPlayerToUIListDic.TryGetValue(animActionPlayer, out var animActionListInstance))
@@ -1708,6 +1727,8 @@ namespace Ale.AnimSimulatorSystem
             }
 
             LoadVersion++;
+            // 正等玩家挑动作的作废：那是按旧存档的进度打开的
+            if (_animActionPlayerHover) _animActionPlayerHover.CancelSelectAndResetList();
             foreach (var pair in _progressBarInstanceDic)
             {
                 if (pair.Value is UILevelProgressBar levelBar)

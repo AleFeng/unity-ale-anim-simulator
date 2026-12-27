@@ -50,6 +50,9 @@ namespace Ale.AnimSimulatorSystem
             _isAvailable = conditions == null || conditions.IsEmpty ||
                            conditions.Evaluate(AnimSimulatorManager.ConditionContext).Passed;
             if (gameObject.activeSelf != _isAvailable) gameObject.SetActive(_isAvailable);
+
+            // 动作可能解锁了，再试一次
+            _autoPlayLockedPlayer = null;
         }
 
         /// <summary>修改 进度值。条件不满足期间不增加；消耗不受影响。</summary>
@@ -166,10 +169,12 @@ namespace Ale.AnimSimulatorSystem
         private bool _isAutoPlayPending;
         // 早于此时刻不再试
         private float _autoPlayRetryTime;
+        // 要自动触发、动作却全锁着的播放器。条件变化时清空，换了播放器也对不上，那时再判定
+        private AnimActionPlayer _autoPlayLockedPlayer;
 
         /// <summary>
         /// 自动触发。由管理器每帧调用——本物体可能是隐藏的，自己的 Update 不会执行。
-        /// <para>够门槛而播放器正忙或不在场时一直等着；试过一次没播成的，等进度再变才重试。</para>
+        /// <para>够门槛而播放器正忙、不在场，或动作全锁着时一直等着；试过一次没播成的，等进度再变才重试。</para>
         /// </summary>
         internal void TickAutoPlay(AnimSimulatorManager manager)
         {
@@ -177,7 +182,17 @@ namespace Ale.AnimSimulatorSystem
 
             // 消耗值最大且可播放的 动画动作播放配置
             bool canPlay = GetAnimActionConfigMaxConsumeCanPlay(out var actionPlayConfig, EAnimActionPlayType.Auto);
-            if (canPlay && !manager.CanAutoPlay(actionPlayConfig.actionPlayerName)) return;
+            if (canPlay)
+            {
+                if (!manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out var animActionPlayer)) return;
+                // 全锁着的不逐帧判定
+                if (animActionPlayer == _autoPlayLockedPlayer) return;
+                if (animActionPlayer.GetAnimActionsMeetConditions().Count == 0)
+                {
+                    _autoPlayLockedPlayer = animActionPlayer;
+                    return;
+                }
+            }
 
             _isAutoPlayPending = false;
             if (!canPlay) return;
@@ -189,6 +204,8 @@ namespace Ale.AnimSimulatorSystem
             PlayAnimAction(actionPlayConfig);
             // 进度没有减少（消耗配成 0，或动作又加回来了）时不接着触发，否则会没完没了地连播
             if (loadVersion == _loadVersion && ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
+            // 没播成，而且被顶掉的动作在完成回调里结束了模拟器：留到重新开始后
+            if (_autoPlayRetryTime > 0f && !manager.IsAnimSimulatorStarted) _isAutoPlayPending = true;
         }
         #endregion
 
@@ -317,7 +334,7 @@ namespace Ale.AnimSimulatorSystem
                             return;
                         }
                         
-                        // 「选择」类型要等玩家挑动作，等待期间读了档的，不能扣新存档的进度
+                        // 被顶掉的动作在完成回调里读了档的，不能扣新存档的进度
                         if (loadVersion != _loadVersion) return;
 
                         _autoPlayRetryTime = 0f;
@@ -326,7 +343,8 @@ namespace Ale.AnimSimulatorSystem
                             _dicActionPlayCounter[actionPlayConfig] += 1;
                         // 消耗 进度值
                         ModifyProgressValue(-actionPlayConfig.progressValueConsumed);
-                    }
+                    },
+                    () => CheckAnimActionCanPlay(actionPlayConfig)
                 );
             }
         }

@@ -487,6 +487,33 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.AreEqual(new[] { "busy", "typo" }, _started);
         }
 
+        // 够门槛时动作全锁着：解锁后不等进度变化就触发，只触发一次，不消耗进度的也一样。
+        // isOtherPlayer：不解锁，换上来的同名播放器有能播的动作
+        [UnityTest]
+        public IEnumerator Auto_AllLocked_PlaysOnceWhenUnlocked([Values(50f, 0f)] float consumed, [Values(false, true)] bool isOtherPlayer)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("gate"), ActionBar("exp", Play(EAnimActionPlayType.Auto, 60f, consumed)) };
+            CreateManager();
+            CreatePlayer(LockedAction("auto", "gate", 10f));
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return Frames(5);
+            CollectionAssert.IsEmpty(_started);
+
+            if (isOtherPlayer) FakeActionPlayer.Create(_animator, Action("auto"));
+            else _manager.ModifyProgressBars("gate", 10f);
+            yield return Frames(3);
+            CollectionAssert.AreEqual(new[] { "auto" }, _started);
+            Assert.AreEqual(100f - consumed, Value("exp"));
+
+            for (int i = 0; i < 6; i++)
+            {
+                _manager.ModifyProgressBars("gate", 1f);
+                yield return new WaitForSeconds(0.2f);
+            }
+            CollectionAssert.AreEqual(new[] { "auto" }, _started);
+            Assert.AreEqual(100f - consumed, Value("exp"));
+        }
+
         [UnityTest]
         public IEnumerator Auto_BarUnavailable_WaitsUntilAvailable()
         {

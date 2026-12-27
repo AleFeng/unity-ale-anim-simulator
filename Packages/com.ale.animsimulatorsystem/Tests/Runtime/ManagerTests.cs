@@ -1026,6 +1026,415 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         #endregion
 
+        #region 选择按钮
+
+#if UNITY_EDITOR
+        private static readonly Vector3 ButtonPos = Vector3.up * 2f;
+
+        // 搭好带「选择」按钮的场景：进度条 exp 满 100 可点，消耗 100，现有 120。播放器在原点，按钮在它上方 2 个单位
+        private IEnumerator CreateSelectScene(EAnimActionPlayerType type, Action<AnimActionPlayer> onCreated, params string[] autoBars)
+        {
+            UseAnimatedActionList();
+            UseAutoBars(autoBars.Prepend("exp").ToArray());
+            _config.actionProgressBarConfigs[0].uiGroupName = "main";
+            var play = _config.actionProgressBarConfigs[0].actionPlayConfigs[0];
+            play.animActionPlayType = EAnimActionPlayType.Manual;
+            play.animActionSelectType = EAnimActionSelectType.Select;
+            play.progressValueRequired = play.progressValueConsumed = 100f;
+            var view = _config.uiProgressBarViewPrefab;
+            Set(view, "uiGroups", new[]
+                { new UIProgressBarView.FUiGroup { uiGroupName = "main", uiGroupRoot = NewRect("Main", view.transform) } });
+            var bar = _config.uiActionProgressBarDefault;
+            bar.gameObject.AddComponent<Image>();
+            Set(bar, "button", bar.gameObject.AddComponent<Button>());
+            // 列表里能点的那一格，在播放器上方 0.3 个单位，盖不到正下方的按钮
+            var cell = NewRect("Cell", _config.uiAnimActionListPrefab.transform);
+            cell.gameObject.AddComponent<Image>();
+            cell.gameObject.AddComponent<Button>();
+
+            CreateManager();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.gameObject.AddComponent<GraphicRaycaster>();
+            Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", _canvas.transform));
+            CreateHostUi<Button>().gameObject.SetActive(false); // 只借它的 EventSystem
+            _manager.StartAnimSimulator();
+            _manager.ModifyProgressBars("exp", 120f);
+            var player = CreatePlayer(Action("a"));
+            FakeActionPlayer.Set(player, "animActionPlayerType", type);
+            yield return Frames(3);
+            PlaceSmall(SelectButton, ButtonPos);
+            var cellShown = (RectTransform)_manager.GetComponentInChildren<UIAnimActionList>().transform.Find("Cell");
+            float pixelsPerUnit = _camera.pixelHeight / (_camera.orthographicSize * 2f);
+            cellShown.sizeDelta = Vector2.one * (0.2f * pixelsPerUnit);
+            cellShown.anchoredPosition = Vector2.up * (0.3f * pixelsPerUnit);
+            yield return Frames(2);
+            onCreated(player);
+        }
+
+        private Button SelectButton => _manager.GetProgressBar<UIActionProgressBar>("exp").GetComponent<Button>();
+
+        private float Exp
+        {
+            get
+            {
+                Assert.IsTrue(_manager.TryGetProgressValue("exp", out float value));
+                return value;
+            }
+        }
+
+        private int PlayedCount => _manager.SaveData().actionProgressBars[0].actionPlayedCounts[0];
+
+        // 移过去点一下：管理器与 EventSystem 各收各的。返回点中的界面元素
+        private string PointAndClick(Vector3 worldPos)
+        {
+            PointAt(worldPos);
+            var pointer = new PointerEventData(EventSystem.current) { position = _camera.WorldToScreenPoint(worldPos) };
+            var hits = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer, hits);
+            Click();
+            if (hits.Count == 0) return null;
+            ExecuteEvents.ExecuteHierarchy(hits[0].gameObject, pointer, ExecuteEvents.pointerClickHandler);
+            return hits[0].gameObject.name;
+        }
+
+        // 点按钮、移到列表上、挑动作：扣一次、记一次。挑完光标不动再点，不再是按钮的那一下
+        [UnityTest]
+        public IEnumerator Select_Picked_ConsumesOnce([Values(EAnimActionPlayerType.Operate, EAnimActionPlayerType.ProgressBar)] EAnimActionPlayerType type)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(type, x => player = x);
+
+            Assert.AreEqual("exp", PointAndClick(ButtonPos));
+            // 同一帧里光标就动了一下，仍在按钮上
+            PointAt(ButtonPos + Vector3.right * 0.02f);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            PointAt(ButtonPos + Vector3.up * 0.05f);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(120f, Exp);
+
+            Assert.AreEqual("Cell", PointAndClick(ButtonPos + Vector3.up * 0.3f));
+            CollectionAssert.AreEqual(new[] { "a" }, _started);
+            Assert.AreEqual(20f, Exp);
+            Assert.AreEqual(1, PlayedCount);
+
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(3);
+            _manager.ModifyProgressBars("exp", 100f);
+            Click();
+            Assert.AreEqual(type == EAnimActionPlayerType.Operate ? 2 : 1, _started.Count);
+            Assert.AreEqual(120f, Exp);
+            Assert.AreEqual(1, PlayedCount);
+        }
+
+        // 按钮底下就是播放器：点完按钮，光标不动再点一下，就是挑。
+        // isEnoughForTwo：按钮也收到了这一下，进度还够，列表会再打开一次，但不多扣；移开就作废
+        [UnityTest]
+        public IEnumerator Select_PickedInPlace_ConsumesOnce([Values(false, true)] bool isEnoughForTwo)
+        {
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, _ => { });
+            float extra = isEnoughForTwo ? 120f : 0f;
+            _manager.ModifyProgressBars("exp", extra);
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+            Assert.AreEqual("exp", PointAndClick(ButtonPos));
+            PointAt(Vector3.down * 2f);
+            yield return WaitUntil(() => _animator.GetComponentInChildren<AnimActionPlayer>().AnimActionCurrent == null);
+            PointAt(ButtonPos + Vector3.up * 0.3f);
+            yield return Frames(2);
+            Click();
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(20f + extra, Exp);
+            Assert.AreEqual(1, PlayedCount);
+        }
+
+        // 没挑就作废：之后再点同一个播放器，只是普通的点击；本来不接受点击的，仍然点不动
+        [UnityTest]
+        public IEnumerator Select_GivenUp_NextClickIsOrdinary(
+            [Values(EAnimActionPlayerType.Operate, EAnimActionPlayerType.ProgressBar)] EAnimActionPlayerType type,
+            [Values("away", "otherButton", "close", "hide", "disable", "load")] string how)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(type, x => player = x);
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+            var pickPos = ButtonPos + Vector3.up * 0.3f;
+
+            switch (how)
+            {
+                case "away": PointAt(Vector3.down * 2f); break;
+                case "otherButton": // 紧挨着的另一个按钮，还在播放器的点击范围里
+                    var other = _hostCanvas.GetComponentInChildren<Button>(true);
+                    other.gameObject.SetActive(true);
+                    PlaceSmall(other, ButtonPos + Vector3.right * 0.3f);
+                    yield return Frames(2);
+                    Assert.AreEqual("HostUi", PointAndClick(ButtonPos + Vector3.right * 0.3f));
+                    CollectionAssert.IsEmpty(_started);
+                    break;
+                case "close": _manager.OpenCloseAnimActionList(player, false); break;
+                case "hide":
+                    _manager.StopAnimSimulator(false);
+                    yield return new WaitForSeconds(FadeTime);
+                    _manager.StartAnimSimulator();
+                    break;
+                case "disable":
+                    player.gameObject.SetActive(false);
+                    player.gameObject.SetActive(true);
+                    break;
+                case "load": _manager.LoadData(_manager.SaveData()); break;
+            }
+            yield return Frames(3);
+            PointAt(pickPos);
+            yield return Frames(2);
+            Click();
+
+            Assert.AreEqual(type == EAnimActionPlayerType.Operate ? 1 : 0, _started.Count);
+            Assert.AreEqual(120f, Exp);
+            Assert.AreEqual(0, PlayedCount);
+        }
+
+        // 等挑动作时进度降到门槛以下：挑了不播也不扣；补回来后再挑，照常
+        [UnityTest]
+        public IEnumerator Select_ProgressDropped_PickDoesNothing()
+        {
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, _ => { });
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+
+            _manager.ModifyProgressBars("exp", -50f);
+            PointAndClick(ButtonPos + Vector3.up * 0.3f);
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(70f, Exp);
+            Assert.AreEqual(0, PlayedCount);
+
+            _manager.ModifyProgressBars("exp", 50f);
+            yield return Frames(2);
+            Click();
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(20f, Exp);
+        }
+
+        // 外部用「选择」类型传入的回调与管理器自己的都执行
+        [UnityTest]
+        public IEnumerator Select_HostCallbacks_EachOnce()
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.Operate, x => player = x);
+            int started = 0, completed = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Select, _ => completed++, _ => started++);
+            yield return Frames(3);
+
+            PointAndClick(Vector3.zero);
+            Assert.AreEqual(1, started);
+            Assert.AreEqual(0, completed);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(5);
+            Assert.AreEqual(1, completed);
+            Assert.AreEqual("Open", ListState(), "管理器自己的回调也来过，列表重新展开");
+
+            Click();
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(1, started);
+            Assert.AreEqual(1, completed);
+        }
+
+        // 等挑动作时，同一个播放器的自动触发先等着；挑的那条照常扣进度，做完再轮到自动的
+        [UnityTest]
+        public IEnumerator Select_AutoWaitsUntilPicked()
+        {
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, _ => { }, "auto");
+            PointAndClick(ButtonPos);
+            _manager.ModifyProgressBars("auto", 60f);
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.IsEmpty(_started);
+
+            PointAndClick(ButtonPos + Vector3.up * 0.3f);
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(20f, Exp);
+            yield return WaitUntil(() => _started.Count > 1);
+            Assert.IsTrue(_manager.TryGetProgressValue("auto", out float auto));
+            Assert.AreEqual(10f, auto);
+            Assert.AreEqual(20f, Exp);
+        }
+
+        // 等挑动作时，外部让同一个播放器播了别的：按钮的那一下作废，不扣
+        [UnityTest]
+        public IEnumerator Select_OtherPlayed_GivenUp([Values(EAnimActionPlayerType.Operate, EAnimActionPlayerType.ProgressBar)] EAnimActionPlayerType type)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(type, x => player = x);
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+
+            _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Order);
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(120f, Exp);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(5);
+            PointAt(ButtonPos + Vector3.up * 0.3f);
+            yield return Frames(5);
+            bool isOperable = type == EAnimActionPlayerType.Operate;
+            Assert.AreEqual(isOperable, ListState() == "Open");
+            Click();
+            Assert.AreEqual(isOperable ? 2 : 1, _started.Count);
+            Assert.AreEqual(120f, Exp);
+        }
+
+        // 「开始」的回调里又让玩家挑一次：列表留着，再挑的那条照样算数
+        [UnityTest]
+        public IEnumerator Select_AgainInStartCallback_StillWaits()
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, x => player = x);
+            int second = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Select, null,
+                x => x.PlayAnimActionByType(EAnimActionSelectType.Select, null, _ => second++));
+            PointAndClick(Vector3.zero);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            yield return Frames(3);
+            Assert.AreEqual("Open", ListState());
+            Assert.AreEqual(0, second);
+
+            Click();
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(1, second);
+        }
+#endif
+
+        #endregion
+
+        #region 顶替时结束、拖拽补位
+
+        // 循环动作被顶掉时才来完成回调，回调里结束了模拟器：新动作不起播、不扣进度。自动触发的留到重新开始后
+        [UnityTest]
+        public IEnumerator Stop_InReplacedCallback_NewOneNotPlayed([Values(false, true)] bool isAuto)
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var loop = Action("loop");
+            loop.isLoop = true;
+            var player = CreatePlayer(loop, Action("next"));
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 60f);
+            yield return null;
+            _manager.StartAnimSimulator();
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => _manager.StopAnimSimulator(false));
+
+            if (isAuto)
+            {
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return WaitUntil(() => !_manager.IsAnimSimulatorStarted);
+            }
+            else
+            {
+                player.SetSelectedAnimAction(Action("next"));
+                PointAt(Vector3.zero);
+                Click();
+            }
+            Assert.IsFalse(_manager.IsAnimSimulatorStarted);
+            yield return Frames(3);
+            CollectionAssert.AreEqual(new[] { "loop" }, _started);
+            Assert.IsNull(player.AnimActionCurrent);
+            _manager.TryGetProgressValue("exp", out float value);
+            Assert.AreEqual(isAuto ? 60f : 0f, value);
+            if (!isAuto) yield break;
+
+            _manager.StartAnimSimulator();
+            yield return WaitUntil(() => _started.Count > 1);
+            yield return Frames(5);
+            Assert.AreEqual(2, _started.Count);
+            _manager.TryGetProgressValue("exp", out value);
+            Assert.AreEqual(10f, value);
+        }
+
+        // 起播延时、或轨道被别的动画占用期间把光标拖到位就停住：动画拿到轨道后自己走到对应位置
+        [UnityTest]
+        public IEnumerator Drag_CursorStoppedBeforeTrackOwned_CatchesUp([Values(false, true)] bool isCovered, [Values(0f, 0.06f)] float dampingTime)
+        {
+            CreateManager();
+            var action = Action("drag", EAnimActionOperationType.Drag);
+            action.dampingTime = dampingTime;
+            if (!isCovered) action.startDelayTime = 1f;
+            var player = CreatePlayer(action);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            yield return Frames(2);
+            var other = new AnimData("other", player.AnimTrackDefault, true);
+            if (isCovered) _animator.PlayAnim(other);
+
+            PointAt(Vector3.up * 0.8f);
+            yield return Frames(3);
+            Assert.AreEqual(0f, _animator.GetAnimProgress(player.AnimTrackDefault));
+            if (isCovered) _animator.StopAnim(other);
+            yield return WaitUntil(() => Mathf.Abs(_animator.GetAnimProgress(player.AnimTrackDefault) - 0.8f) < 0.01f);
+
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+        }
+
+        // 轨道被占用期间光标没动过：拿回来后停在原处，进度条不变，不能凭空再引出一次自动触发
+        [UnityTest]
+        public IEnumerator Drag_CursorNotMovedWhileCovered_NothingChanges()
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var action = Action("drag", EAnimActionOperationType.Drag);
+            action.dampingTime = 0f;
+            action.progressBarConfigs = new[] { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 10f } };
+            var player = CreatePlayer(action);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            PointAt(Vector3.up * 0.5f);
+            yield return Frames(2);
+            _manager.TryGetProgressValue("exp", out float before);
+            Assert.AreEqual(5f, before, 0.01f);
+            int changed = 0;
+            Action onChanged = () => changed++;
+            AnimSimulatorManager.OnConditionInputsChanged += onChanged;
+            try
+            {
+                var other = new AnimData("other", player.AnimTrackDefault, true);
+                _animator.PlayAnim(other);
+                yield return Frames(3);
+                player.transform.position += Vector3.up * 0.2f; // 部位随骨骼挪了一点
+                _animator.StopAnim(other);
+                yield return Frames(5);
+            }
+            finally { AnimSimulatorManager.OnConditionInputsChanged -= onChanged; }
+            Assert.AreEqual(0, changed);
+            Assert.AreEqual(0.5f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
+        }
+
+        // 起播前就松手了的不补：没有人在拖
+        [UnityTest]
+        public IEnumerator Drag_ReleasedBeforeTrackOwned_StaysAtStart()
+        {
+            CreateManager();
+            var action = Action("drag", EAnimActionOperationType.Drag);
+            action.startDelayTime = 0.1f;
+            var player = CreatePlayer(action);
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 5f);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            PointAt(Vector3.up * 0.8f);
+            _manager.HandleLeftClick(false);
+
+            yield return new WaitForSeconds(0.4f);
+            Assert.IsNotNull(player.AnimActionCurrent);
+            Assert.AreEqual(1, _animator.Calls.Count(x => x.EndsWith(":drag")), "动画已经起播");
+            Assert.AreEqual(0f, _animator.GetAnimProgress(player.AnimTrackDefault));
+        }
+
+        #endregion
+
         #region 界面盖住角色
 
         // 接入方自己的界面：正中一个 100 像素见方的元素，正好盖住摆在原点的角色。EventSystem 挂在画布上，随它一起销毁

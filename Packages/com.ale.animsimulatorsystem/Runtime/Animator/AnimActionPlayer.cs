@@ -500,6 +500,7 @@ namespace Ale.AnimSimulatorSystem
             try { StopCurrentAnimAction(); }
             finally
             {
+                CancelSelect();
                 // 注销出 动画模拟器管理器。外部回调抛异常也要注销，否则重新启用时会重复登记
                 if (AnimSimulatorManager.Instance)
                     AnimSimulatorManager.Instance.UnregisterAnimActionPlayer(this);
@@ -519,10 +520,6 @@ namespace Ale.AnimSimulatorSystem
         // 当前动作是否由玩家按下起播
         private bool _isStartedByPlayer;
         
-        /// <summary>
-        /// 动作开始事件
-        /// </summary>
-        private Action<AnimActionPlayer> _onActionStartEvent;
         /// <summary>
         /// 动作完成事件
         /// </summary>
@@ -601,6 +598,14 @@ namespace Ale.AnimSimulatorSystem
             // 检查 是否允许操作
             if (!_isCanOperate) return false;
 
+            // 兑现「选择」：门槛可能在等待期间又不够了，不够时留着，等补回来或玩家离开
+            if (_isSelecting)
+            {
+                if (_canPlaySelected != null && !_canPlaySelected()) return false;
+                onActionComplete += _onSelectedComplete;
+                onActionStart += _onSelectedStart;
+            }
+
             // 随机模式：播哪一条不由玩家挑，当场随机抽一条。
             // 这类播放器的动作列表从不铺开，_animActionSelected（由列表焦点同步而来）自然也就不该参与。
             // 其余播放 当前选中的 动画动作，没有选中时播不成。
@@ -630,6 +635,8 @@ namespace Ale.AnimSimulatorSystem
         public void OnDragMoveWS(Vector3 cursorWorldPos, Vector3 cursorDeltaDir)
         {
             // 不检查 是否允许操作，确保操作中的 动画动作 能够响应拖拽
+            // 这一下写不进去的先记着，见 CorDragCatchUp
+            _dragCursorWorldPos = IsDrivingAnim() ? (Vector3?)null : cursorWorldPos;
             // 拖拽 动画动作
             DragAnimAction(cursorWorldPos);
         }
@@ -730,6 +737,30 @@ namespace Ale.AnimSimulatorSystem
         }
         #endregion
         
+        #region 轨道拿回来时补位
+        // 协程 拖拽、旋转的补位
+        private Coroutine _dragCatchUpCor;
+        // 轨道不归本动作期间，光标拖到的世界坐标。没动过为 null，那样不补：进度会按部位现在的位置重算，白白跳一下
+        private Vector3? _dragCursorWorldPos;
+
+        /// <summary>
+        /// 协程 拖拽、旋转：等起播延时、或被别的动画盖住期间，光标的移动写不进去。
+        /// 轨道拿回来的那一刻，按光标停着的位置补一次，不用等它再动。已经松手的不补。
+        /// </summary>
+        private IEnumerator CorDragCatchUp()
+        {
+            while (true)
+            {
+                while (IsDrivingAnim()) yield return null;
+                while (!IsDrivingAnim()) yield return null;
+                if (!_isAnimActionPlaying || !_dragCursorWorldPos.HasValue) continue;
+                var cursorWorldPos = _dragCursorWorldPos.Value;
+                _dragCursorWorldPos = null;
+                DragAnimAction(cursorWorldPos);
+            }
+        }
+        #endregion
+
         #region 播放动画-拖拽模式
         /// <summary>
         /// 设置 动画-拖拽模式
@@ -1216,11 +1247,13 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="selectType">选择类型。[Select选择/Order顺序/Random随机]</param>
         /// <param name="onActionComplete">动作完成的回调</param>
         /// <param name="onActionStart">动作开始的回调</param>
+        /// <param name="canPlaySelected">仅「选择」类型：玩家挑中动作的那一刻再问一次能不能播，不能则不播</param>
         public void PlayAnimActionByType
         (
             EAnimActionSelectType selectType, 
             Action<AnimActionPlayer> onActionComplete = null,
-            Action<AnimActionPlayer> onActionStart = null
+            Action<AnimActionPlayer> onActionStart = null,
+            Func<bool> canPlaySelected = null
         )
         {
             // 判断 选择类型
@@ -1239,11 +1272,11 @@ namespace Ale.AnimSimulatorSystem
                     manager.ReplaceAnimActionPlayer(this, true);
                     // 打开 动画动作列表 界面，等待玩家选择动作
                     manager.OpenCloseAnimActionList(this, true, true);
-                    // 记录回调
-                    if (onActionComplete != null)
-                        _onActionCompleteEvent = onActionComplete; // 记录动作完成的回调
-                    if (onActionStart != null)
-                        _onActionStartEvent = onActionStart; // 记录动作开始的回调
+                    // 记下来，等玩家挑
+                    _isSelecting = true;
+                    _onSelectedComplete = onActionComplete;
+                    _onSelectedStart = onActionStart;
+                    _canPlaySelected = canPlaySelected;
                     break;
                 }
                 // 顺序
@@ -1272,6 +1305,37 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
         }
+
+        #region 等玩家挑动作
+        // 「选择」类型打开了列表、玩家还没挑。与平时的回调分开存，免得被别的动作用掉
+        private bool _isSelecting;
+        private Action<AnimActionPlayer> _onSelectedComplete;
+        private Action<AnimActionPlayer> _onSelectedStart;
+        private Func<bool> _canPlaySelected;
+
+        /// <summary>是否由「选择」类型打开了列表，正等玩家挑动作。</summary>
+        internal bool IsSelecting => _isSelecting;
+
+        /// <summary>不再等玩家挑动作：已经挑了，或光标移开、列表关上、播了别的动作等。没在等时什么也不做。</summary>
+        internal void CancelSelect()
+        {
+            if (!_isSelecting) return;
+            _isSelecting = false;
+            _onSelectedComplete = _onSelectedStart = null;
+            _canPlaySelected = null;
+            // 本来不接受点击的，只为挑这一次才放开
+            if (!IsPlayerOperable) _isCanOperate = false;
+        }
+
+        /// <summary>光标没离开就不再等了：列表也回到平时悬停时的样子，平时不铺开的收起。</summary>
+        internal void CancelSelectAndResetList()
+        {
+            if (!_isSelecting) return;
+            CancelSelect();
+            var manager = AnimSimulatorManager.Instance;
+            if (manager) manager.OpenCloseAnimActionList(this, IsAnimActionSelectable);
+        }
+        #endregion
 
         /// <summary>
         /// 随机播放一条 动画动作：在 满足条件的动作 中按权重抽样（含次数上限），抽中即播。
@@ -1311,7 +1375,7 @@ namespace Ale.AnimSimulatorSystem
                Time.time - _animActionStartTime >= playAnimActionIntervalTime;
 
         /// <summary>
-        /// 进度条要自动触发时，是否得再等等：还不能起播，或手上的动作没做完。
+        /// 进度条要自动触发时，是否得再等等：还不能起播、正等玩家挑动作，或手上的动作没做完。
         /// <para>不会自己结束的不算没做完，否则永远等不到：循环的点击动作，以及不是玩家按下的拖拽、旋转、按压（没有人松手）。
         /// 其中按压会自己按到底，生效之前仍算没做完；轨道再也拿不回来的除外。</para>
         /// </summary>
@@ -1320,7 +1384,7 @@ namespace Ale.AnimSimulatorSystem
             get
             {
                 // 角色刚出现、还没应用初始状态时起播，会被随后应用的初始状态盖掉
-                if (!CanStartAnimAction() || animator && !animator.IsInitComplete) return true;
+                if (!CanStartAnimAction() || _isSelecting || animator && !animator.IsInitComplete) return true;
                 if (_animActionCurrent == null) return false;
                 switch (_animActionCurrent.actionOperationType)
                 {
@@ -1366,11 +1430,14 @@ namespace Ale.AnimSimulatorSystem
             // 立即停止 当前正在播放的 动画动作。
             if (_animActionCurrent != null)
             {
+                bool isSimulatorStarted = manager && manager.IsAnimSimulatorStarted;
                 _isReplacingAnimAction = true;
                 try { StopAnimActionImmediate(); }
                 finally { _isReplacingAnimAction = false; }
                 // 旧动作的完成回调里可能把本组件停用、或把角色销毁了
                 if (!isActiveAndEnabled || !animator) return false;
+                // 也可能结束了模拟器。本来就没开始的不管：外部可以在结束后自己播
+                if (isSimulatorStarted && !(manager && manager.IsAnimSimulatorStarted)) return false;
             }
             // 清除 延迟停止 动画动作 的协程
             ClearCorDelayStopAnimAction();
@@ -1379,6 +1446,7 @@ namespace Ale.AnimSimulatorSystem
             _isAnimActionPlaying = true;
             _isStartedByPlayer = false;
             _isTakeEffectRaised = false;
+            _dragCursorWorldPos = null;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 
             _animActionLoadVersion = loadVersion;
@@ -1408,15 +1476,8 @@ namespace Ale.AnimSimulatorSystem
                             _animActionCurrent.startDelayTime,
                             blendWeight: AnimTrackBlendWeight
                         ));
-            // 播不成时要还原：「选择」类型会先存下回调，等玩家挑动作
-            var onActionCompletePrev = _onActionCompleteEvent;
-            var onActionStartPrev = _onActionStartEvent;
             // 记录动作完成的回调
-            if (onActionComplete != null)
-                _onActionCompleteEvent = onActionComplete;
-            // 记录动作开始的回调
-            if (onActionStart != null)
-                _onActionStartEvent = onActionStart;
+            _onActionCompleteEvent = onActionComplete;
             // 记录播放开始时间
             _animActionStartTime = Time.time;
             
@@ -1453,15 +1514,20 @@ namespace Ale.AnimSimulatorSystem
             {
                 _isAnimActionPlaying = false;
                 ClearCurrentAnimAction();
-                _onActionCompleteEvent = onActionCompletePrev;
-                _onActionStartEvent = onActionStartPrev;
+                _onActionCompleteEvent = null;
                 return false;
             }
+
+            // 拖拽、旋转：轨道现在不归它的话，等拿到了补一次位置
+            if (_animActionCurrent.actionOperationType == EAnimActionOperationType.Drag ||
+                _animActionCurrent.actionOperationType == EAnimActionOperationType.Rotate)
+                _dragCatchUpCor = StartCoroutine(CorDragCatchUp());
+
+            // 等玩家挑动作到此为止：挑的就是这一条，或者播了别的。赶在回调之前，回调里可能又打开一次
+            CancelSelectAndResetList();
             
             // 触发 动作开始的回调
-            var onActionStarted = _onActionStartEvent;
-            _onActionStartEvent = null; // 先清除再调用：回调里可能换播另一条，会再走到这里
-            onActionStarted?.Invoke(this);
+            onActionStart?.Invoke(this);
             // 点击一次加满。要赶在上面的回调（进度条在那里扣进度、记次数）之后：外部可能在升级时存档，
             // 先加后扣的话，存下的是经验已到手、代价还没付。回调里动作可能已被停掉，所以认这次的 animAction
             if (animAction.actionOperationType == EAnimActionOperationType.Click)
@@ -1622,6 +1688,7 @@ namespace Ale.AnimSimulatorSystem
             KillCor(ref _corPlayAnimNormalModeIsLoopOnComplete);
             KillCor(ref _pressModeAnimPressCor);
             KillCor(ref _pressModeAnimReleaseCor);
+            KillCor(ref _dragCatchUpCor);
 
             // 阻尼已改用 ToolkitTween，不再是协程
             _animProgressDampingHandle.Kill();
