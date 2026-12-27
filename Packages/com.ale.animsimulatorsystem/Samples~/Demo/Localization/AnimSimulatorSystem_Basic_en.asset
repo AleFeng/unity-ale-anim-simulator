@@ -202,6 +202,46 @@ MonoBehaviour:
     m_Localized: Bow
     m_Metadata:
       m_Items: []
+  - m_Id: 119934268119965696
+    m_Localized: Squat
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934280262475776
+    m_Localized: Hold squat
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934283299151872
+    m_Localized: Dance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934286142889984
+    m_Localized: Look around
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934288772718592
+    m_Localized: Idle
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934291700342784
+    m_Localized: Walk
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934294514720768
+    m_Localized: Expression 1
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934297266184192
+    m_Localized: Expression 2
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934302303543296
+    m_Localized: Sway
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934305784815616
+    m_Localized: Hold pose
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

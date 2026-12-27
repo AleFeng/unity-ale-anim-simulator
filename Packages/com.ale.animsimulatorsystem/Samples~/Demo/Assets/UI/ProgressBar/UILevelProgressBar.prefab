@@ -807,3 +807,15 @@ MonoBehaviour:
   sliderProgress: {fileID: 6665458726057889836}
   sliderTweenBaseDuration: 0.5
   txtLevelNumber: {fileID: 6216349462718746338}
+  txtLevel: {fileID: 9216537789335626010}
+  uiDisplayLevel:
+    fallback: "\u7B49\u7EA7:"
+    localized:
+      m_TableReference:
+        m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
+      m_TableEntryReference:
+        m_KeyId: 4354353283072
+        m_Key:
+      m_FallbackState: 0
+      m_WaitForCompletion: 0
+      m_LocalVariables: []

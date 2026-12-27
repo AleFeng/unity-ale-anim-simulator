@@ -6,6 +6,7 @@
         "Ale.Toolkit.Runtime",
         "Ale.Toolkit.Runtime.UI",
         "UnityEngine.UI",
+        "Unity.TextMeshPro",
         "Ale.Condition.Core",
         "Ale.Condition.Runtime",
         "UnityEngine.TestRunner"

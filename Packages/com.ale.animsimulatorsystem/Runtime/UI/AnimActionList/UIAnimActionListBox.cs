@@ -48,8 +48,7 @@ namespace Ale.AnimSimulatorSystem
             // 更新UI显示内容
             RefreshDisplayName();
             // 设置 动作图标图片
-            if (imageActionIcon)
-                imageActionIcon.sprite = _uiAnimActionListBoxContent.actionIcon;
+            SetIcon(_uiAnimActionListBoxContent.actionIcon);
             RefreshNewMark();
         }
 
@@ -88,9 +87,16 @@ namespace Ale.AnimSimulatorSystem
 
             // 设置 UI动作名称 为空
             RefreshDisplayName();
-            if (imageActionIcon)
-                imageActionIcon.sprite = null;
+            SetIcon(null);
             RefreshNewMark();
+        }
+
+        // 没有图时停用图片组件：空图的 Image 会画成一个白方块。布局位置不变
+        private void SetIcon(Sprite sprite)
+        {
+            if (!imageActionIcon) return;
+            imageActionIcon.sprite = sprite;
+            imageActionIcon.enabled = sprite;
         }
     }
 }

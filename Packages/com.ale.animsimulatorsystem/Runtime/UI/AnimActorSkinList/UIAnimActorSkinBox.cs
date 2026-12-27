@@ -76,10 +76,7 @@ namespace Ale.AnimSimulatorSystem
             // 设置 UI皮肤名称
             RefreshDisplayName();
             // 设置 UI皮肤图片
-            if (imgSkin)
-            {
-                imgSkin.sprite = _uiAnimActorSkinBoxContent.animActorSkin.skinImage;
-            }
+            SetImage(_uiAnimActorSkinBoxContent.animActorSkin.skinImage);
         }
 
         /// <summary>
@@ -94,11 +91,18 @@ namespace Ale.AnimSimulatorSystem
             // 设置 UI皮肤名称 为空
             RefreshDisplayName();
             // 设置 UI皮肤图片 为空
-            if (imgSkin)
-                imgSkin.sprite = null;
+            SetImage(null);
 
             // 提示对象一并复位，与 _isSelected 保持一致，避免复用时状态错位
             SetSelectedTipDisplay(false, true);
+        }
+
+        // 没有图时停用图片组件，否则是一个白方块
+        private void SetImage(Sprite sprite)
+        {
+            if (!imgSkin) return;
+            imgSkin.sprite = sprite;
+            imgSkin.enabled = sprite;
         }
 
         /// <summary>

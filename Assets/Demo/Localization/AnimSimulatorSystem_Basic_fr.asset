@@ -202,6 +202,46 @@ MonoBehaviour:
     m_Localized: "N\u0153ud"
     m_Metadata:
       m_Items: []
+  - m_Id: 119934268119965696
+    m_Localized: S'accroupir
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934280262475776
+    m_Localized: Rester accroupi
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934283299151872
+    m_Localized: Danser
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934286142889984
+    m_Localized: Observer
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934288772718592
+    m_Localized: Repos
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934291700342784
+    m_Localized: Marcher
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934294514720768
+    m_Localized: Expression 1
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934297266184192
+    m_Localized: Expression 2
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934302303543296
+    m_Localized: Balancer
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934305784815616
+    m_Localized: Tenir la pose
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

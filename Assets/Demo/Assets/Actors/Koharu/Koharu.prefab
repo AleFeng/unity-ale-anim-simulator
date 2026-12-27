@@ -5614,12 +5614,12 @@ MonoBehaviour:
   - actionName: "\u8868\u60C5-face01"
     comment: 
     uiDisplayActionName:
-      fallback: "\u8868\u60C5-face01"
+      fallback: "\u8868\u60C51"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934294514720768
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0
@@ -5966,12 +5966,12 @@ MonoBehaviour:
   - actionName: "\u8868\u60C5-face02(\u8986\u76D6)"
     comment: 
     uiDisplayActionName:
-      fallback: "\u8868\u60C5-face02(\u8986\u76D6)"
+      fallback: "\u8868\u60C52"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934297266184192
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0
@@ -7530,12 +7530,12 @@ MonoBehaviour:
   - actionName: "\u968F\u673A-face01"
     comment: 
     uiDisplayActionName:
-      fallback: "\u968F\u673A-face01"
+      fallback: "\u8868\u60C51"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934294514720768
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0
@@ -7569,12 +7569,12 @@ MonoBehaviour:
   - actionName: "\u968F\u673A-face02"
     comment: 
     uiDisplayActionName:
-      fallback: "\u968F\u673A-face02"
+      fallback: "\u8868\u60C52"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934297266184192
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0
@@ -8790,12 +8790,12 @@ MonoBehaviour:
   - actionName: "\u8EAB\u4F53-\u62D6\u62FD"
     comment: 
     uiDisplayActionName:
-      fallback: "\u8EAB\u4F53-\u62D6\u62FD"
+      fallback: "\u6446\u52A8"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934302303543296
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0
@@ -8829,12 +8829,12 @@ MonoBehaviour:
   - actionName: "\u8EAB\u4F53-\u6309\u538B"
     comment: 
     uiDisplayActionName:
-      fallback: "\u8EAB\u4F53-\u6309\u538B"
+      fallback: "\u4FDD\u6301\u59FF\u52BF"
       localized:
         m_TableReference:
-          m_TableCollectionName: 
+          m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
         m_TableEntryReference:
-          m_KeyId: 0
+          m_KeyId: 119934305784815616
           m_Key: 
         m_FallbackState: 0
         m_WaitForCompletion: 0

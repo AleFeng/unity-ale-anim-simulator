@@ -199,6 +199,46 @@ MonoBehaviour:
     m_Key: Robot_Skin_Bow
     m_Metadata:
       m_Items: []
+  - m_Id: 119934268119965696
+    m_Key: Demo_Action_Squat
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934280262475776
+    m_Key: Demo_Action_SquatHold
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934283299151872
+    m_Key: Demo_Action_Dance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934286142889984
+    m_Key: Demo_Action_Look
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934288772718592
+    m_Key: Demo_Action_Idle
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934291700342784
+    m_Key: Demo_Action_Walk
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934294514720768
+    m_Key: Demo_Action_Face1
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934297266184192
+    m_Key: Demo_Action_Face2
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934302303543296
+    m_Key: Demo_Action_Sway
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119934305784815616
+    m_Key: Demo_Action_HoldPose
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

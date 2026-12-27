@@ -726,7 +726,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.fallback
-      value: "\u7A7A\u95F2-\u5FAA\u73AF"
+      value: "\u7A7A\u95F2"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].conditions.groups.Array.size
@@ -734,7 +734,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.fallback
-      value: "\u8D70\u8DEF-\u5FAA\u73AF"
+      value: "\u8D70\u8DEF"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].progressBarConfigs.Array.size
@@ -866,19 +866,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934288772718592
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934291700342784
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].conditions.groups.Array.data[0].items.Array.data[0].parameters.Array.size
@@ -1108,11 +1108,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.fallback
-      value: "\u8DF3\u821E-\u81EA\u52A8"
+      value: "\u8DF3\u821E"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.fallback
-      value: "\u6253\u91CF-\u81EA\u52A8"
+      value: "\u6253\u91CF"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].progressBarConfigs.Array.size
@@ -1228,19 +1228,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934283299151872
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934286142889984
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 2812122926332334409, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: m_Name
@@ -1402,7 +1402,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.fallback
-      value: "\u8DF3\u821E-\u65CB\u8F6C"
+      value: "\u8DF3\u821E"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].progressBarConfigs.Array.size
@@ -1518,11 +1518,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934283299151872
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 2812122926332334409, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: m_Name
@@ -1712,7 +1712,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.fallback
-      value: "\u4E0B\u8E72-\u62D6\u62FD"
+      value: "\u4E0B\u8E72"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].progressBarConfigs.Array.size
@@ -1736,7 +1736,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].progressBarConfigs.Array.data[0].progressName
-      value: "\u719F\u7EC3\u5EA6-\u6253\u91CF"
+      value: "\u719F\u7EC3\u5EA6-\u4E0B\u8E72"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[1].progressBarConfigs.Array.data[1].progressName
@@ -1776,11 +1776,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934268119965696
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 2812122926332334409, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: m_Name
@@ -1825,6 +1825,18 @@ PrefabInstance:
     - target: {fileID: 4851507608177750342, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
+      propertyPath: animActions.Array.data[1].uiDisplayActionName.fallback
+      value: "\u8E72\u4F4F"
+      objectReference: {fileID: 0}
+    - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
+      propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
+      objectReference: {fileID: 0}
+    - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
+      propertyPath: animActions.Array.data[1].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
+      value: 119934280262475776
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -1874,7 +1886,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.fallback
-      value: "\u6253\u91CF-\u70B9\u51FB"
+      value: "\u6253\u91CF"
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].progressBarConfigs.Array.size
@@ -1906,11 +1918,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableEntryReference.m_KeyId
-      value: 0
+      value: 119934286142889984
       objectReference: {fileID: 0}
     - target: {fileID: 633311464242064930, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: animActions.Array.data[0].uiDisplayActionName.localized.m_TableReference.m_TableCollectionName
-      value: 
+      value: GUID:9cd2a90cd41caa9439e5481f796b46bb
       objectReference: {fileID: 0}
     - target: {fileID: 2812122926332334409, guid: a0f2640e73bde5649bba2352bed36eea, type: 3}
       propertyPath: m_Name

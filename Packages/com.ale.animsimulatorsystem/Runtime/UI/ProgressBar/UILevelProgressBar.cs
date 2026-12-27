@@ -1,4 +1,5 @@
 using System;
+using Ale.Toolkit.Runtime;
 using UnityEngine;
 using TMPro;
 
@@ -12,6 +13,19 @@ namespace Ale.AnimSimulatorSystem
         [Header("等级进度条")]
         [Tooltip("文字 等级数字")]
         [SerializeField] private TextMeshProUGUI txtLevelNumber;
+        [Tooltip("文字 等级数字前的「等级:」（可选）")]
+        [SerializeField] private TMP_Text txtLevel;
+        [Tooltip("「等级:」的内容：填纯文本；启用本地化后还可另选多语言条目。两者都没填时保留文本框原有文字。")]
+        [SerializeField] private TextValue uiDisplayLevel = new TextValue();
+
+        /// <summary>按当前语言重取进度条名称与「等级:」。</summary>
+        protected override void RefreshDisplayName()
+        {
+            base.RefreshDisplayName();
+            if (!txtLevel || uiDisplayLevel == null) return;
+            var text = uiDisplayLevel.ResolveText();
+            if (!string.IsNullOrEmpty(text)) txtLevel.text = text;
+        }
 
         // 当前使用的 等级进度条 配置
         private LevelProgressBarConfig _levelProgressBarConfig;

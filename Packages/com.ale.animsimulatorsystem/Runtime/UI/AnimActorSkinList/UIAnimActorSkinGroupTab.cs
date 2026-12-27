@@ -55,18 +55,11 @@ namespace Ale.AnimSimulatorSystem
             if (_animActorSkinGroup == animActorSkinGroup) return;
             _animActorSkinGroup = animActorSkinGroup;
             
-            // 设置 皮肤组数据
-            if (_animActorSkinGroup != null)
+            // 设置 皮肤组图标。没有图时停用图片组件，否则是一个白方块
+            if (imgSkinGroupIcon)
             {
-                // 设置 皮肤组图标
-                if (imgSkinGroupIcon)
-                    imgSkinGroupIcon.sprite = _animActorSkinGroup.skinGroupIcon;
-            }
-            else
-            {
-                // 清空 皮肤组图标
-                if (imgSkinGroupIcon)
-                    imgSkinGroupIcon.sprite = null;
+                imgSkinGroupIcon.sprite = _animActorSkinGroup?.skinGroupIcon;
+                imgSkinGroupIcon.enabled = imgSkinGroupIcon.sprite;
             }
             
             // 初始化 选择状态 为 未选择

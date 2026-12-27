@@ -35,7 +35,7 @@ namespace Ale.AnimSimulatorSystem
         protected virtual void OnDisable() { AnimLocale.OnLocaleChanged -= RefreshDisplayName; }
 
         /// <summary>按当前语言重取一次名称。语言切换时由 <see cref="AnimLocale"/> 触发。</summary>
-        private void RefreshDisplayName()
+        protected virtual void RefreshDisplayName()
         {
             if (!txtName) return;
             txtName.text = _progressBarConfig != null && _progressBarConfig.uiDisplayName != null
