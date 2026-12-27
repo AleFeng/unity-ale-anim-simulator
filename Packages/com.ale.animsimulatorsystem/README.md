@@ -107,7 +107,9 @@
     - `AnimSimulatorSystemDemo_Spine.unity`：需要先装 Spine 运行时（URP 工程含 `urp-shaders`）并启用 `ASS_SPINE`。
     - `AnimSimulatorSystemDemo_Live2D.unity`：需要先导入 Live2D Cubism SDK、启用 `ASS_LIVE2D`，URP 工程还要做好那三项必需设置。
     - 安装与启用的方法见下面的 [Spine 接入](#spine-接入)、[Live2D 接入](#live2d-接入) 与 [Unity Animator 接入](#unity-animator-接入)。
-  - 示例场景显示中文，字体（Noto Sans SC，OFL 授权）随样例带着。样例带了多语言字符串表，但不带 `Localization Settings`、语言列表和各语言的字体；要切语言，在自己的工程里建好这些。
+  - 示例场景显示中文，字体（Noto Sans SC，OFL 授权）随样例带着。为了让安装包小一些，带的是**裁剪版**：GB2312 常用汉字、英文、俄文、假名、常用标点，加上样例自己写到的字。在样例里填了这以外的字（生僻字、多数繁体字、韩文），会显示成方框。
+    - 换回完整字体：下载 [完整版 NotoSansSC-Regular.ttf](https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Assets/Localization/Fonts/NotoSansSC-Regular.ttf)，覆盖样例 `Assets/Fonts/` 里的同名文件（`.meta` 不要动，引用就不会断）。完整版也没有韩文，韩文要另配字体。自己的工程用自己的字体，不受影响。
+  - 样例带了多语言字符串表，但不带 `Localization Settings`、语言列表和各语言的字体；要切语言，在自己的工程里建好这些。
   - 示例场景在 Unity 6000.3 + Cubism 5-r.5 下验证过。在 2022.3 上没有验证过；`Koharu` 角色按 5-r.5 制作，装 5-r.4.x 时它引用的两个材质会缺失。
 
 > Sample 是**复制**到 `Assets` 下的，属于你自己的工程资产，可以随意修改，不会被包升级覆盖。反过来，包本体位于 `Packages\com.ale.animsimulatorsystem\`，不要把游戏资产放进去。
@@ -120,13 +122,13 @@
   - 可以在 [视频链接](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)
     中，点击 [View raw]按钮，下载视频 进行观看。
 
-![alt text](Docs~/image-51.jpg)
+![alt text](Docs~/image-51.webp)
 
 - 示例场景的配置
   - 示例场景里那套 动画模拟器 的完整配置，具有很多参考价值。
-    ![alt text](Docs~/image-52.jpg)
+    ![alt text](Docs~/image-52.webp)
   - 在场景的AnimSimulatorManager预制体上，配置了AnimSimulatorConfig(动画模拟器配置)的文件，上面对 背景、角色、动画动作的播放器、皮肤组、等级进度条、动作进度条等项目，做了详细的配置。
-    ![alt text](Docs~/image-60.jpg)
+    ![alt text](Docs~/image-60.webp)
   - 在角色的预制体上，配置了多个 动画动作的播放器，用于指定 角色身上每个位置 可以播放的 动画动作。例如，在头部配置摸头的动画，在身体配置空闲与走路的动画。之后通过玩家操作，在不同的动画之间进行切换与操作。
 
 # 正式项目的资产布局
@@ -201,7 +203,7 @@
 
 - 测试 动画动作。
   - 返回到 场景中，点击 AnimSimulatorManager 物体，在Inspector面板中的 Test Actor Name(测试角色名称)栏中，填写之前制作的 Actors文件夹中的 角色预制体的名称，因为放置在文件夹中，所以需要填写文件夹名称+预制体名称，例如 "Actor_Test_1/Actor_Test_1"。
-    ![alt text](Docs~/image-68.jpg)
+    ![alt text](Docs~/image-68.webp)
   - 点击上方最左边的[开始]按钮，运行游戏。在Game面板中，动画动作播放器的位置 会显示一个 白色的提示圈，当光标移到 提示圈范围内时，会显示 配置的动画动作列表。
   - 通过鼠标的滚轮，可以在 动画动作列表中 进行切换。切换到列表的最上方，就会显示出 刚配置的动画动作，鼠标单击 就可以触发这个动画动作的播放。
 

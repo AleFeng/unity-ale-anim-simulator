@@ -1,5 +1,9 @@
 Noto Sans SC: (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 
+NotoSansSC-Regular.ttf in this folder is a MODIFIED VERSION: it has been subsetted (GB2312, Latin, Cyrillic, kana,
+punctuation and the characters used by this sample) and its internal font name changed to 'Ale Demo Sans SC'.
+Glyph IDs are unchanged. It remains under the SIL Open Font License, Version 1.1 below.
+
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at: http://scripts.sil.org/OFL
 
