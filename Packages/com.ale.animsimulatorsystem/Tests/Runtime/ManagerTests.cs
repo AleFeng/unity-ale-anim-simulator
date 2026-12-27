@@ -476,6 +476,76 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(1f, _manager.GetComponentInChildren<FakeAnimator>().AlphaOf(body.transform));
         }
 
+        // 在角色的初始化完成事件里就隐藏：此时动画组件可能还没应用初始状态，随后不能自己冒出来
+        [UnityTest]
+        public IEnumerator Stop_InActorInitEvent_ActorStaysHidden_ThenShows()
+        {
+            _loader.CreatePrefab = () =>
+            {
+                var animator = FakeAnimator.Create();
+                animator.StateInitList = new[] { "idle" };
+                animator.gameObject.SetActive(false);
+                // 角色组件放在父物体上，先于动画组件初始化
+                var root = new GameObject("Root");
+                Set(root.AddComponent<AnimActor>(), "animator", animator);
+                animator.transform.SetParent(root.transform);
+                animator.gameObject.SetActive(true);
+                return root;
+            };
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            var animatorLoaded = _manager.GetComponentInChildren<FakeAnimator>();
+            var body = animatorLoaded.Body.gameObject;
+            bool isBeforeAnimator = false;
+            _manager.GetComponentInChildren<AnimActor>().OnInitComplete += _ =>
+            {
+                isBeforeAnimator = !animatorLoaded.IsInitComplete;
+                _manager.StopAnimSimulator(false);
+            };
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsTrue(isBeforeAnimator, "用例要测的先后没有搭出来");
+            Assert.IsFalse(body.activeInHierarchy);
+
+            _manager.StartAnimSimulator();
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsTrue(body.activeInHierarchy);
+        }
+
+        // 穿默认皮肤的回调里就隐藏：角色此时初始化到一半，物体被停用；重新开始时要能再出现
+        [UnityTest]
+        public IEnumerator Stop_WhileActorInitializing_ShowsOnRestart()
+        {
+            _loader.CreatePrefab = () =>
+            {
+                var animator = FakeAnimator.Create();
+                animator.StateInitList = new[] { "idle" };
+                var actor = animator.gameObject.AddComponent<AnimActor>(); // 排在动画组件后面，后初始化
+                Set(actor, "animator", animator);
+                Set(actor, "animActorSkinGroups", SkinTests.CreateSkinGroups());
+                return animator.gameObject;
+            };
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            var animatorLoaded = _manager.GetComponentInChildren<FakeAnimator>();
+            var body = animatorLoaded.Body.gameObject;
+            bool isStopped = false;
+            _manager.GetComponentInChildren<AnimActor>().onSkinAddOrRemove += (_, __, ___) =>
+            {
+                if (isStopped) return;
+                isStopped = animatorLoaded.IsInitComplete;
+                _manager.StopAnimSimulator(false);
+            };
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsTrue(isStopped, "用例要测的先后没有搭出来");
+            Assert.IsFalse(body.activeInHierarchy);
+
+            _manager.StartAnimSimulator();
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsTrue(body.activeInHierarchy);
+        }
+
         // 角色正用着专用模型：隐藏时一个都不剩，恢复时只有专用模型出现
         [UnityTest]
         public IEnumerator Stop_DedicatedRenderer_HidesAll_ThenShowsOnlyIt()

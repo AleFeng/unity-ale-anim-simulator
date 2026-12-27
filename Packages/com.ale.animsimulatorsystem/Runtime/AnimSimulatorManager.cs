@@ -1605,6 +1605,9 @@ namespace Ale.AnimSimulatorSystem
         // 每个出现过的角色的穿着（Key：角色预制体名）。当前这一位以身上的为准，卸载或存档时才记进来
         private readonly Dictionary<string, AnimActorSaveData> _actorSkinDic = new Dictionary<string, AnimActorSaveData>();
 
+        /// <summary>每次读档加一。动作起播时记下，对不上说明中途读过档，它的进度不能加到新存档上。</summary>
+        internal int LoadVersion { get; private set; }
+
         // 记下 当前角色的穿着
         private void RecordActorSkin()
         {
@@ -1672,17 +1675,18 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
+            LoadVersion++;
             foreach (var pair in _progressBarInstanceDic)
             {
                 if (pair.Value is UILevelProgressBar levelBar)
                 {
                     var barData = levelBars.Find(x => x?.progressName == pair.Key);
-                    levelBar.LoadProgress(this, barData?.level ?? 0, barData?.exp ?? 0f);
+                    levelBar.LoadProgress(this, barData?.level ?? 0, FiniteOrZero(barData?.exp));
                 }
                 else if (pair.Value is UIActionProgressBar actionBar)
                 {
                     var barData = actionBars.Find(x => x?.progressName == pair.Key);
-                    actionBar.LoadProgress(barData?.progressValue ?? 0f, barData?.actionPlayedCounts);
+                    actionBar.LoadProgress(FiniteOrZero(barData?.progressValue), barData?.actionPlayedCounts);
                 }
             }
 
@@ -1708,6 +1712,10 @@ namespace Ale.AnimSimulatorSystem
             // 全部恢复完再刷新一次：条件可能同时看好几条进度条
             NotifyConditionInputsChanged();
         }
+
+        // NaN 收不进任何范围，而且一旦读进来，之后怎么加都还是 NaN
+        private static float FiniteOrZero(float? value)
+            => value == null || float.IsNaN(value.Value) || float.IsInfinity(value.Value) ? 0f : value.Value;
         #endregion
 
         #region 资产槽
@@ -1832,14 +1840,17 @@ namespace Ale.AnimSimulatorSystem
                     return;
                 }
 
-                if (Actor && Actor.IsInitComplete)
+                // 初始化到一半时停用过的，等到再淡入时可能已算初始化完，也要重新激活
+                if (fadeIn && InstanceGo) InstanceGo.SetActive(true);
+
+                if (Actor && Actor.IsReadyToFade)
                 {
                     if (fadeIn) Actor.FadeIn();
                     else Actor.FadeOut();
                 }
-                else if (InstanceGo)
+                else if (InstanceGo && !fadeIn)
                 {
-                    InstanceGo.SetActive(fadeIn);
+                    InstanceGo.SetActive(false);
                 }
             }
 

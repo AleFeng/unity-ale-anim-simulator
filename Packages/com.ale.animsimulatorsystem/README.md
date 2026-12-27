@@ -287,7 +287,7 @@ Spine 的 Unity 运行时以 **git URL** 分发（不在 UPM 注册表中），�
 
 Spine 的 Skin 是骨架数据里的一等公民，因此**皮肤名直接就是 Spine 中制作时的皮肤名**（含文件夹路径时用 `/` 分隔，例如 `clothes/dress-green`），不需要像 Live2D 那样另做映射配置。
 
-- **Base Skins**：始终显示的基础皮肤，`SpineAnimator` 与 `AnimActor` 上都有，两处都会被合并进来。
+- **Base Skins**：始终显示的基础皮肤，在 `SpineAnimator` 上配置。
 - 可切换的皮肤在 `AnimActor` 的[皮肤组](#皮肤组)里配置。
 - 运行时，系统把「基础皮肤 + 当前应用中的皮肤」合并成一个名为 `Combined Skin` 的组合皮肤整体套到骨架上，因此**多件皮肤可以叠加显示**（配饰之类的皮肤组把 Skin Select Count Max 设为 0 即可不限数量）。
 - 皮肤名字段会**自动列出骨架里可用的皮肤名下拉**，不必手打。
@@ -804,8 +804,8 @@ animator.PlaybackRate = 1f;   // 恢复原速
 - 角色预制体的根物体，需要挂载 AnimActor组件。
   - AnimActor组件 是角色预制体的核心组件，负责管理角色的动画状态、皮肤等动画相关的功能。
   - Animator：动画控制器。指向角色的 **SpineAnimator**、**Live2DAnimator** 或 **UnityAnimator**。AnimActor 只与动画控制器的公共基类打交道，因此**同一份角色配置对三个后端都成立**，换后端只需换这个组件。
-  - State Init List：状态初始化列表。状态的切换，通常会伴随 动画的切换。状态列表与对应的动画组，在 Spine Animator / Live2D Animator / Unity Animator 组件中进行配置。
-  - Base Skins：基础皮肤列表。角色的基础皮肤，会始终存在，不会被替换。通常用于角色的基础服装、身体等部位的皮肤配置。填写时会**自动列出该角色可用的皮肤名下拉**（Spine 取骨架里的皮肤，Live2D 与 Unity 取各自动画控制器上配置的皮肤）。
+  - State Init List（在动画控制器上）：状态初始化列表。状态的切换，通常会伴随 动画的切换。状态列表与对应的动画组，在 Spine Animator / Live2D Animator / Unity Animator 组件中进行配置。
+  - Base Skins（在动画控制器上）：基础皮肤列表。角色的基础皮肤，会始终存在，不会被替换。通常用于角色的基础服装、身体等部位的皮肤配置。填写时会**自动列出该角色可用的皮肤名下拉**（Spine 取骨架里的皮肤，Live2D 与 Unity 取各自动画控制器上配置的皮肤）。
 
 ### 皮肤组
 
@@ -1272,6 +1272,7 @@ public class AnimSimulatorSaveExample : MonoBehaviour
 - 是整份替换，不是合并：存档里没有的进度条归零，没有的角色换回默认穿着。所以可以直接用来切换存档位。
 - 不触发 `UILevelProgressBar.OnLevelNumberChanged`，在这个事件里发升级奖励的不会重复发。
 - 进度已经够自动触发门槛的，照常触发。
+- 正在播的动作不会停，但它不再给进度条加进度，免得加到读进来的存档上；读档之后开始的动作照常加。
 - 传入 `null` 或空的存档，警告一条，现有状态不变。
 
 更新游戏时，已经发出去的存档靠名称对应，请留意：

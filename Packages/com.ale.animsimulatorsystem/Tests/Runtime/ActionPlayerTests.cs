@@ -791,7 +791,12 @@ namespace Ale.AnimSimulatorSystem.Tests
                 effects++;
                 if (isInEffect) Interrupt();
             };
-            Action onChanged = () => { if (!isInEffect && bar.ProgressValueCurrent > 9.999f) Interrupt(); };
+            // 按动画的进度判断到没到头：进度条的读数有误差，差一点点到头的那一帧也会被当成到头
+            int track = player.AnimTrackDefault;
+            Action onChanged = () =>
+            {
+                if (!isInEffect && (type == EAnimActionOperationType.Click || _animator.GetAnimProgress(track) >= 1f)) Interrupt();
+            };
             AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
             AnimSimulatorManager.OnConditionInputsChanged += onChanged;
             try

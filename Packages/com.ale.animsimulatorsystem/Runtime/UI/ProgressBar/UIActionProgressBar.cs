@@ -113,7 +113,7 @@ namespace Ale.AnimSimulatorSystem
             var actionPlayConfigs = _actionProgressBarConfig?.actionPlayConfigs;
             for (int i = 0; i < (actionPlayConfigs?.Length ?? 0); i++)
                 _dicActionPlayCounter[actionPlayConfigs[i]] =
-                    actionPlayedCounts != null && i < actionPlayedCounts.Count ? actionPlayedCounts[i] : 0;
+                    actionPlayedCounts != null && i < actionPlayedCounts.Count ? Mathf.Max(0, actionPlayedCounts[i]) : 0;
 
             _loadVersion++;
             _isAutoPlayPending = true;

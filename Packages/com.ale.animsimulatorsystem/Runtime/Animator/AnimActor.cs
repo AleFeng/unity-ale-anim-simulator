@@ -54,6 +54,9 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>是否已完成初始化：<c>Start</c> 应用完皮肤之后为 <c>true</c>。</summary>
         public bool IsInitComplete => _isInitComplete;
 
+        // 动画组件也得初始化完：它可能比本组件晚，应用初始状态时会自己淡入，淡出拦不住
+        internal bool IsReadyToFade => _isInitComplete && (!animator || animator.IsInitComplete);
+
         // 是否完成初始化
         private bool _isInitComplete;
 

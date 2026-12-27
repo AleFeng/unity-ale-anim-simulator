@@ -401,6 +401,27 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(expected, Value("exp"));
         }
 
+        // 存档文件被改坏、混进了不是数的值：按 0 算，之后照常能加
+        [Test]
+        public void Load_NotANumber_TreatedAsZero([Values(float.NaN, float.PositiveInfinity)] float broken)
+        {
+            var unlimited = ActionBar("unlimited");
+            unlimited.progressValueLimit = 0f;
+            _config.levelProgressBarConfigs = new[] { LevelBar("lv") };
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp"), unlimited };
+            Restart();
+
+            _manager.LoadData(new AnimSimulatorSaveData
+            {
+                levelProgressBars = { LevelData("lv", 2, broken) },
+                actionProgressBars = { ActionData("exp", broken), ActionData("unlimited", broken) },
+            });
+            foreach (var name in new[] { "lv", "exp", "unlimited" }) _manager.ModifyProgressBars(name, 5f);
+
+            Assert.AreEqual(2, Level("lv"));
+            CollectionAssert.AreEqual(new[] { 5f, 5f, 5f }, new[] { Value("lv"), Value("exp"), Value("unlimited") });
+        }
+
         [UnityTest]
         public IEnumerator Load_Empty_WarnsOnce_KeepsState([Values(false, true)] bool isNull)
         {
@@ -440,9 +461,46 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.AreEqual(new[] { "blue" }, Worn);
         }
 
+        [Test]
+        public void Load_NegativePlayedCount_TreatedAsZero()
+        {
+            _config.actionProgressBarConfigs = new[] { OnceBar("exp") };
+            Restart();
+            _manager.LoadData(new AnimSimulatorSaveData { actionProgressBars = { ActionData("exp", 60f, -5) } });
+            Assert.AreEqual(0, _manager.SaveData().actionProgressBars[0].actionPlayedCounts[0]);
+        }
+
         #endregion
 
         #region 切换角色
+
+        // 读档后紧接着换角色：自动触发要等新角色，不能落到正要销毁的旧角色上，白扣进度与次数
+        [UnityTest]
+        public IEnumerator Load_ThenSwitchActor_AutoWaitsForNewActor()
+        {
+            _config.actionProgressBarConfigs = new[] { OnceBar("exp") };
+            _loader.CreatePrefab = () =>
+            {
+                var go = CreateActorPrefab();
+                FakeActionPlayer.Create(go.GetComponent<FakeAnimator>(), Action("auto"));
+                return go;
+            };
+            Restart();
+            _manager.StartAnimSimulatorWithParam("A");
+            yield return Frames(3);
+            _loader.IsSync = false;
+
+            _manager.LoadData(new AnimSimulatorSaveData { actionProgressBars = { ActionData("exp", 60f, 0) } });
+            _manager.StartAnimSimulatorWithParam("B");
+            typeof(AnimSimulatorManager).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(_manager, null); // 宿主在 Start 或输入回调里换角色时，管理器这一帧的 Update 还在后面
+            yield return Frames(3);
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(60f, Value("exp"));
+
+            _loader.Complete(_loader.Requests.Count - 1);
+            yield return WaitUntil(() => _started.Count > 0);
+            Assert.AreEqual(10f, Value("exp"));
+        }
 
         [UnityTest]
         public IEnumerator SwitchActor_AndBack_KeepsClothes()
@@ -607,6 +665,139 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimSimulatorManager.OnConditionInputsChanged -= Save; }
 
             CollectionAssert.AreEqual(new[] { (60f, 0), (10f, 1) }, seen);
+        }
+
+        #endregion
+
+        #region 在回调里读档
+
+        private static AnimAction.AnimActionProgressBarConfig Gain(string progressName, float value)
+            => new AnimAction.AnimActionProgressBarConfig { progressName = progressName, progressModifyValue = value };
+
+        // 升级时读档：同一个动作还没加上的那几条，不能加到读进来的存档上
+        [UnityTest]
+        public IEnumerator LoadOnLevelUp_RestOfGainsDropped()
+        {
+            _config.levelProgressBarConfigs = new[] { LevelBar("lv") };
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp") };
+            Restart();
+            var action = Action("a");
+            action.progressBarConfigs = new[] { Gain("lv", 100f), Gain("exp", 20f) };
+            CreatePlayer(action);
+            yield return null;
+            _manager.GetProgressBar<UILevelProgressBar>("lv").OnLevelNumberChanged += (_, __) =>
+                _manager.LoadData(new AnimSimulatorSaveData { levelProgressBars = { LevelData("lv", 3, 7f) }, actionProgressBars = { ActionData("exp", 5f) } });
+
+            _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Order);
+
+            CollectionAssert.AreEqual(new[] { "a" }, _started);
+            Assert.AreEqual(3, Level("lv"));
+            Assert.AreEqual(7f, Value("lv"));
+            Assert.AreEqual(5f, Value("exp"));
+        }
+
+        // 扣进度的通知里读档：代价没算进新存档，收益也不能算
+        [UnityTest]
+        public IEnumerator LoadWhenConsumed_GainsDropped()
+        {
+            _config.levelProgressBarConfigs = new[] { LevelBar("lv") };
+            _config.actionProgressBarConfigs = new[] { OnceBar("exp") };
+            Restart();
+            var action = Action("auto");
+            action.progressBarConfigs = new[] { Gain("lv", 20f) };
+            CreatePlayer(action);
+            bool isLoaded = false;
+            void Load()
+            {
+                if (isLoaded || Value("exp") >= 60f) return;
+                isLoaded = true;
+                _manager.LoadData(new AnimSimulatorSaveData { levelProgressBars = { LevelData("lv", 0, 7f) } });
+            }
+            _manager.ModifyProgressBars("exp", 60f);
+            AnimSimulatorManager.OnConditionInputsChanged += Load;
+            try { yield return WaitUntil(() => isLoaded); }
+            finally { AnimSimulatorManager.OnConditionInputsChanged -= Load; }
+
+            yield return null;
+            Assert.AreEqual(7f, Value("lv"));
+        }
+
+        // 自动触发的动作顶掉旧动作，旧动作的完成回调里读了档：代价没算进新存档，收益也不能算
+        [UnityTest]
+        public IEnumerator LoadInReplacedActionCallback_GainsDropped()
+        {
+            _config.levelProgressBarConfigs = new[] { LevelBar("lv") };
+            _config.actionProgressBarConfigs = new[] { OnceBar("exp") };
+            Restart();
+            var loop = Action("loop");
+            loop.isLoop = true;
+            var auto = Action("auto");
+            auto.progressBarConfigs = new[] { Gain("lv", 20f) };
+            CreatePlayer(loop, auto);
+            var player = _animator.GetComponentInChildren<AnimActionPlayer>();
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 60f); // 循环动作一直没回调过，被顶掉时才来
+            yield return null;
+            bool isLoaded = false;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ =>
+            {
+                isLoaded = true;
+                _manager.LoadData(new AnimSimulatorSaveData { levelProgressBars = { LevelData("lv", 0, 7f) } });
+            });
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => isLoaded);
+            yield return null;
+
+            Assert.AreEqual(7f, Value("lv"));
+            Assert.AreEqual(0f, Value("exp"));
+        }
+
+        // 拖到、按到一半或到头时读档：这个动作之后的进度都不再加，下一个动作照常加
+        [UnityTest]
+        public IEnumerator LoadWhileDriven_NothingMoreAdded(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(0f, 0.05f)] float dampingTime, [Values(false, true)] bool isInEffect)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp") };
+            Restart();
+            var action = Action("a", type);
+            action.dampingTime = dampingTime;
+            action.pressModeAnimPressSpeed = 10f;
+            action.progressBarConfigs = new[] { Gain("exp", 10f) };
+            CreatePlayer(action);
+            _animator.Duration = 60f;
+            var player = _animator.GetComponentInChildren<AnimActionPlayer>();
+            player.SetSelectedAnimAction(action);
+            yield return null;
+            int effects = 0;
+            void Load() => _manager.LoadData(new AnimSimulatorSaveData { actionProgressBars = { ActionData("exp", 5f) } });
+            void OnEffect(AnimActionPlayer _, AnimAction __)
+            {
+                effects++;
+                if (isInEffect && effects == 1) Load();
+            }
+            AnimActionPlayer.OnAnimActionTakeEffect += OnEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                if (!isInEffect)
+                {
+                    if (type == EAnimActionOperationType.Drag) player.OnDragMoveWS(Vector3.up * 0.5f, Vector3.zero);
+                    yield return WaitUntil(() => Value("exp") > 0f);
+                    Load();
+                }
+                if (type == EAnimActionOperationType.Drag) player.OnDragMoveWS(Vector3.up, Vector3.zero);
+                yield return WaitUntil(() => effects > 0);
+                yield return Frames(3);
+                Assert.AreEqual(5f, Value("exp"));
+
+                player.StopCurrentAnimAction();
+                var next = Action("next");
+                next.progressBarConfigs = action.progressBarConfigs;
+                player.SetSelectedAnimAction(next);
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                Assert.AreEqual(15f, Value("exp"));
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= OnEffect; }
         }
 
         #endregion
