@@ -9,6 +9,7 @@
 ### 新增
 
 - **整体存档**：`AnimSimulatorManager.SaveData()` 导出等级、进度、动作已播放次数和每个角色的穿着，`LoadData()` 一次读回，动作的解锁条件同一帧刷新。数据 `AnimSimulatorSaveData` 可以直接用 `JsonUtility` 序列化；存到哪、什么时候存由你决定。用法见 README「存档」。
+- **只用 Unity 自带动画的演示场景** `AnimSimulatorSystemDemo_Unity.unity`：不装 Spine、Cubism 就能体验。角色是一个小机器人，四种操作、换装、进度条与自动跳舞都有；配置 `AnimSimulatorConfig_Robot` 与七种语言的文字随样例带着。已导入过样例的工程需要重新导入才能拿到。
 - **Unity 后端的动画过渡**：切换、停止、恢复动画时姿势平滑接上，不再一帧硬切。时长由 `UnityAnimator` 的 `Unity Fade Duration` 配置，默认 0.2 秒，不超过新动画播一遍所需时间的 30%。带换图、开关、翻转的剪辑照旧立刻切换。说明见 README「Unity Animator 接入」的「八、动画过渡」。
 
 ### 变更

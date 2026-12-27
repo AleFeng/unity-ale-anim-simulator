@@ -14,7 +14,7 @@
   "samples": [
     {
       "displayName": "Anim Simulator System Demo",
-      "description": "动画模拟器演示：配置资产（AnimSimulatorConfig）、管理器预制体、多语言表与 UI 示例场景。",
+      "description": "动画模拟器演示：配置资产、管理器预制体、多语言表与三个示例场景。最快上手的是 Unity 场景（只用 Unity 自带动画的小机器人，不用装 Spine 或 Cubism）；Spine 与 Live2D 场景要先装对应运行时。",
       "path": "Samples~/Demo"
     }
   ],

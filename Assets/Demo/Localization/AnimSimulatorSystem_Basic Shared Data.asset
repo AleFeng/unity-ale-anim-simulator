@@ -151,6 +151,54 @@ MonoBehaviour:
     m_Key: ProgressBar_Level_Walk
     m_Metadata:
       m_Items: []
+  - m_Id: 119875436031238144
+    m_Key: ProgressBar_Action_RobotBattery
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124224
+    m_Key: ProgressBar_Level_Friendship
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124225
+    m_Key: Robot_Action_Nod
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124226
+    m_Key: Robot_Action_Wave
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124227
+    m_Key: Robot_Action_Antenna
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124228
+    m_Key: Robot_Action_Spin
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124229
+    m_Key: Robot_Action_Squash
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124230
+    m_Key: Robot_Action_Dance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124231
+    m_Key: Robot_Skin_Color_Blue
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124232
+    m_Key: Robot_Skin_Color_Orange
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124233
+    m_Key: Robot_Skin_Headphones
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124234
+    m_Key: Robot_Skin_Bow
+    m_Metadata:
+      m_Items: []
   m_Metadata:
     m_Items: []
   m_KeyGenerator:

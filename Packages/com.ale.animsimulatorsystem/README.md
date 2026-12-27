@@ -102,10 +102,11 @@
     - 导入样例后，在本插件欢迎窗口点 **[登记样例到 Addressables]**。
   - 导入：菜单 `Window > Package Manager` → 左侧选中 **Anim Simulator System** → 右侧 **Samples** 页 → 点击 `Anim Simulator System Demo` 的 [Import]。
   - 导入后的位置：`Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\`
-  - 里面有两个示例场景，按要看的后端打开其中一个，直接 运行游戏 就能在 Game窗口 中看到 动画模拟器系统 的演示内容：
+  - 里面有三个示例场景，一个后端一个。打开其中一个，直接 运行游戏 就能在 Game窗口 中看到 动画模拟器系统 的演示内容：
+    - `AnimSimulatorSystemDemo_Unity.unity`：**最快上手的一个**。只用 Unity 自带动画，不用装 Spine 或 Cubism，启用 `ASS_UNITY_ANIM` 就能运行。角色是一个小机器人：点头和挥手（点击）、拉天线（拖拽）、转圈（旋转）、按扁（按压），两套涂装与两种头饰，心情攒到 60 自动跳舞；电量攒满后点进度条上的按钮，再点一下原地弹出的动作，手动让它跳舞。配置在 `Config/AnimSimulatorConfig_Robot`。
     - `AnimSimulatorSystemDemo_Spine.unity`：需要先装 Spine 运行时（URP 工程含 `urp-shaders`）并启用 `ASS_SPINE`。
     - `AnimSimulatorSystemDemo_Live2D.unity`：需要先导入 Live2D Cubism SDK、启用 `ASS_LIVE2D`，URP 工程还要做好那三项必需设置。
-    - 安装与启用的方法见下面的 [Spine 接入](#spine-接入) 与 [Live2D 接入](#live2d-接入)。
+    - 安装与启用的方法见下面的 [Spine 接入](#spine-接入)、[Live2D 接入](#live2d-接入) 与 [Unity Animator 接入](#unity-animator-接入)。
   - 示例场景显示中文，字体（Noto Sans SC，OFL 授权）随样例带着。样例带了多语言字符串表，但不带 `Localization Settings`、语言列表和各语言的字体；要切语言，在自己的工程里建好这些。
   - 示例场景在 Unity 6000.3 + Cubism 5-r.5 下验证过。在 2022.3 上没有验证过；`Koharu` 角色按 5-r.5 制作，装 5-r.4.x 时它引用的两个材质会缺失。
 
@@ -154,7 +155,7 @@
 
 - 打开示例场景。
   - 按上面 [示例场景](#示例场景) 一节的步骤，先从 Package Manager 的 Samples 页导入 Demo。
-  - 打开导入后的 `Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\` 里的 `AnimSimulatorSystemDemo_Spine.unity` 或 `AnimSimulatorSystemDemo_Live2D.unity` 场景。
+  - 打开导入后的 `Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\` 里的示例场景。没装 Spine 或 Cubism 的，打开 `AnimSimulatorSystemDemo_Unity.unity`。
   - 在示例场景中，可以直接点击运行游戏，测试 动画模拟器系统 的功能。
 
 ![alt text](Docs~/image-61.webp)
@@ -440,6 +441,8 @@ Cubism **没有「按名查找动作」的 API**——motion3.json 导入后会�
 ### 一、无需安装
 
 `Animator`、`AnimationClip`、Playables 都是引擎内置类型，**没有要装的包**。在欢迎窗口里启用 `ASS_UNITY_ANIM` 即可。
+
+想看配好的成品：示例里的小机器人（`Assets/Actors/Robot/`，场景 `AnimSimulatorSystemDemo_Unity.unity`）就是按本节做的，身体动作能平滑过渡，眨眼与笑眼这类换图单独放在眼睛轨道上。
 
 底层实现是 Playables：`UnityAnimator` 在运行时自建一张 `PlayableGraph`（`AnimationLayerMixerPlayable` + 每条轨道一个子混合器，新旧剪辑在里面过渡），经 `AnimationPlayableOutput` 输出到角色的 `Animator`。因此：
 

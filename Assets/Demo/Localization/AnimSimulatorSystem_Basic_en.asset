@@ -154,6 +154,54 @@ MonoBehaviour:
     m_Localized: Walk proficiency
     m_Metadata:
       m_Items: []
+  - m_Id: 119875436031238144
+    m_Localized: Battery
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124224
+    m_Localized: Friendship
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124225
+    m_Localized: Nod
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124226
+    m_Localized: Wave
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124227
+    m_Localized: Pull antenna
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124228
+    m_Localized: Spin
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124229
+    m_Localized: Squash
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124230
+    m_Localized: Dance
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124231
+    m_Localized: Sky blue
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124232
+    m_Localized: Orange
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124233
+    m_Localized: Headphones
+    m_Metadata:
+      m_Items: []
+  - m_Id: 119875436115124234
+    m_Localized: Bow
+    m_Metadata:
+      m_Items: []
   references:
     version: 2
     RefIds: []

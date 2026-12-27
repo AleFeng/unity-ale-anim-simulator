@@ -165,6 +165,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 
 ### 导入演示 Sample（可选）
 装好后在 Package Manager 里选中本包 → `Samples` → 导入 **Anim Simulator System Demo**（配置资产 `AnimSimulatorConfig` + 管理器预制体 + 多语言表 + UI 示例场景），打开示例场景进 Play 即可体验。全新工程还要先装 Addressables / Input System / Localization、用 URP、启用 `ATK_ADDRESSABLE` 与 `ATK_INPUT_SYSTEM`、导入 TMP 基础资源、登记样例到 Addressables，清单见[详细文档的「示例场景」](Packages/com.ale.animsimulatorsystem/README.md#示例场景)。
+- `AnimSimulatorSystemDemo_Unity.unity`：**最快上手**。只用 Unity 自带动画，不用装 Spine 或 Cubism，启用 `ASS_UNITY_ANIM` 即可。
 - `AnimSimulatorSystemDemo_Spine.unity`：需要 Spine 运行时（URP 工程含 `urp-shaders`）和 `ASS_SPINE`。
 - `AnimSimulatorSystemDemo_Live2D.unity`：需要 Live2D Cubism SDK 和 `ASS_LIVE2D`，URP 工程还要做好上面的三项必需设置。
 
