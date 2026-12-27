@@ -19,19 +19,19 @@ MonoBehaviour:
     m_Items: []
   m_TableData:
   - m_Id: 19795951616
-    m_Localized: Head sensitivity
+    m_Localized: Look proficiency
     m_Metadata:
       m_Items: []
   - m_Id: 602795819008
-    m_Localized: Breast sensitivity
+    m_Localized: Dance proficiency
     m_Metadata:
       m_Items: []
   - m_Id: 644273291264
-    m_Localized: Leg sensitivity
+    m_Localized: Squat proficiency
     m_Metadata:
       m_Items: []
   - m_Id: 2083095724032
-    m_Localized: Pleasure
+    m_Localized: Mood
     m_Metadata:
       m_Items: []
   - m_Id: 4354353283072
@@ -39,7 +39,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 1071749448744960
-    m_Localized: Excitement
+    m_Localized: Energy
     m_Metadata:
       m_Items: []
   - m_Id: 4750981441929216
@@ -151,7 +151,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 119729057283694592
-    m_Localized: Hip sensitivity
+    m_Localized: Walk proficiency
     m_Metadata:
       m_Items: []
   references:

@@ -225,11 +225,11 @@ AnimSimulatorManager.Instance.StartAnimSimulatorWithParam(
     "Actor_Test_1/Actor_Test_1|Backgrounds_Forest_1/Backgrounds_Forest_1");
 
 // 改进度：正数增加、负数减少。等级进度条会按经验曲线自动升级并触发解锁
-AnimSimulatorManager.Instance.ModifyProgressBars("动作进度-快感", 10f);
+AnimSimulatorManager.Instance.ModifyProgressBars("动作进度-心情", 10f);
 
 // 读进度：等级条取等级，任意进度条取当前进度值
-AnimSimulatorManager.Instance.TryGetLevel("敏感度-头部", out int level);
-AnimSimulatorManager.Instance.TryGetProgressValue("动作进度-快感", out float value);
+AnimSimulatorManager.Instance.TryGetLevel("熟练度-打量", out int level);
+AnimSimulatorManager.Instance.TryGetProgressValue("动作进度-心情", out float value);
 
 // 结束：淡出 UI 与角色，默认卸载已加载的角色与背景（传 false 可保留）
 AnimSimulatorManager.Instance.StopAnimSimulator();

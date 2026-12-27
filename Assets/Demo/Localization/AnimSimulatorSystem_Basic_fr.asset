@@ -19,19 +19,19 @@ MonoBehaviour:
     m_Items: []
   m_TableData:
   - m_Id: 19795951616
-    m_Localized: "Sensibilit\xE9 de la t\xEAte"
+    m_Localized: "Ma\xEEtrise du regard"
     m_Metadata:
       m_Items: []
   - m_Id: 602795819008
-    m_Localized: "Sensibilit\xE9 des seins\tSensi"
+    m_Localized: "Ma\xEEtrise de la danse"
     m_Metadata:
       m_Items: []
   - m_Id: 644273291264
-    m_Localized: "Sensibilit\xE9 des jambes"
+    m_Localized: "Ma\xEEtrise du squat"
     m_Metadata:
       m_Items: []
   - m_Id: 2083095724032
-    m_Localized: Plaisir
+    m_Localized: Humeur
     m_Metadata:
       m_Items: []
   - m_Id: 4354353283072
@@ -39,7 +39,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 1071749448744960
-    m_Localized: Excitation
+    m_Localized: "\xC9nergie"
     m_Metadata:
       m_Items: []
   - m_Id: 4750981441929216
@@ -151,7 +151,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 119729057283694592
-    m_Localized: "Sensibilit\xE9 des hanches"
+    m_Localized: "Ma\xEEtrise de la marche"
     m_Metadata:
       m_Items: []
   references:

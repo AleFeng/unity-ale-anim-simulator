@@ -25,11 +25,11 @@ MonoBehaviour:
     expBase: 100
     expGrowthRate: 20
   levelProgressBarConfigs:
-  - progressName: "\u654F\u611F\u5EA6-\u5934\u90E8"
+  - progressName: "\u719F\u7EC3\u5EA6-\u6253\u91CF"
     comment: 
     uiGroupName: LevelProgressBar
     uiDisplayName:
-      fallback: "\u5934\u90E8\u654F\u611F\u5EA6"
+      fallback: "\u6253\u91CF\u719F\u7EC3\u5EA6"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -42,11 +42,11 @@ MonoBehaviour:
     uiLevelProgressBar: {fileID: 0}
     levelMax: 99
     expCurveConfigs: []
-  - progressName: "\u654F\u611F\u5EA6-\u80F8\u90E8"
+  - progressName: "\u719F\u7EC3\u5EA6-\u8DF3\u821E"
     comment: 
     uiGroupName: LevelProgressBar
     uiDisplayName:
-      fallback: "\u80F8\u90E8\u654F\u611F\u5EA6"
+      fallback: "\u8DF3\u821E\u719F\u7EC3\u5EA6"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -59,11 +59,11 @@ MonoBehaviour:
     uiLevelProgressBar: {fileID: 0}
     levelMax: 99
     expCurveConfigs: []
-  - progressName: "\u654F\u611F\u5EA6-\u817F\u90E8"
+  - progressName: "\u719F\u7EC3\u5EA6-\u4E0B\u8E72"
     comment: 
     uiGroupName: LevelProgressBar
     uiDisplayName:
-      fallback: "\u817F\u90E8\u654F\u611F\u5EA6"
+      fallback: "\u4E0B\u8E72\u719F\u7EC3\u5EA6"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -76,11 +76,11 @@ MonoBehaviour:
     uiLevelProgressBar: {fileID: 0}
     levelMax: 99
     expCurveConfigs: []
-  - progressName: "\u654F\u611F\u5EA6-\u81C0\u90E8"
+  - progressName: "\u719F\u7EC3\u5EA6-\u8D70\u8DEF"
     comment: 
     uiGroupName: LevelProgressBar
     uiDisplayName:
-      fallback: "\u81C0\u90E8\u654F\u611F\u5EA6"
+      fallback: "\u8D70\u8DEF\u719F\u7EC3\u5EA6"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -95,11 +95,11 @@ MonoBehaviour:
     expCurveConfigs: []
   uiActionProgressBarDefault: {fileID: 6735727399098961996, guid: e7f49c66619b82d4faf17339be3e8356, type: 3}
   actionProgressBarConfigs:
-  - progressName: "\u52A8\u4F5C\u8FDB\u5EA6-\u5FEB\u611F"
+  - progressName: "\u52A8\u4F5C\u8FDB\u5EA6-\u5FC3\u60C5"
     comment: 
     uiGroupName: ActionProgressBar
     uiDisplayName:
-      fallback: "\u5FEB\u611F"
+      fallback: "\u5FC3\u60C5"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -113,7 +113,7 @@ MonoBehaviour:
     progressValueMax: 100
     progressValueLimit: 300
     actionPlayConfigs:
-    - actionPlayerName: "\u52A8\u4F5C\u64AD\u653E\u5668-\u5174\u594B\u5EA6"
+    - actionPlayerName: "\u52A8\u4F5C\u64AD\u653E\u5668-\u6D3B\u529B"
       animActionPlayType: 0
       animActionSelectType: 2
       actionPlayCount: 0
@@ -122,11 +122,11 @@ MonoBehaviour:
     conditions:
       groupOperator: 0
       groups: []
-  - progressName: "\u52A8\u4F5C\u8FDB\u5EA6-\u5174\u594B\u5EA6"
+  - progressName: "\u52A8\u4F5C\u8FDB\u5EA6-\u6D3B\u529B"
     comment: 
     uiGroupName: ActionProgressBarVertical
     uiDisplayName:
-      fallback: "\u5174\u594B\u5EA6"
+      fallback: "\u6D3B\u529B"
       localized:
         m_TableReference:
           m_TableCollectionName: GUID:9cd2a90cd41caa9439e5481f796b46bb
@@ -140,7 +140,7 @@ MonoBehaviour:
     progressValueMax: 100
     progressValueLimit: 300
     actionPlayConfigs:
-    - actionPlayerName: "\u52A8\u4F5C\u64AD\u653E\u5668-\u5174\u594B\u5EA6"
+    - actionPlayerName: "\u52A8\u4F5C\u64AD\u653E\u5668-\u6D3B\u529B"
       animActionPlayType: 1
       animActionSelectType: 0
       actionPlayCount: 0

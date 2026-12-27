@@ -20,23 +20,23 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 19795951616
-    m_Key: ProgressBar_Level_Head
+    m_Key: ProgressBar_Level_Look
     m_Metadata:
       m_Items: []
   - m_Id: 602795819008
-    m_Key: ProgressBar_Level_Breast
+    m_Key: ProgressBar_Level_Dance
     m_Metadata:
       m_Items: []
   - m_Id: 644273291264
-    m_Key: ProgressBar_Level_Leg
+    m_Key: ProgressBar_Level_Squat
     m_Metadata:
       m_Items: []
   - m_Id: 2083095724032
-    m_Key: ProgressBar_Action_Pleasure
+    m_Key: ProgressBar_Action_Mood
     m_Metadata:
       m_Items: []
   - m_Id: 1071749448744960
-    m_Key: ProgressBar_Action_Excitement
+    m_Key: ProgressBar_Action_Energy
     m_Metadata:
       m_Items: []
   - m_Id: 4750981441929216
@@ -148,7 +148,7 @@ MonoBehaviour:
     m_Metadata:
       m_Items: []
   - m_Id: 119729057283694592
-    m_Key: ProgressBar_Level_Hip
+    m_Key: ProgressBar_Level_Walk
     m_Metadata:
       m_Items: []
   m_Metadata:
