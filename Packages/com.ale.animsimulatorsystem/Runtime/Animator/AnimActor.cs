@@ -89,14 +89,13 @@ namespace Ale.AnimSimulatorSystem
         #region 淡入淡出
         /// <summary>
         /// 淡入（恢复显示）。
-        /// 有动画控制器则淡入其渲染器；否则直接激活对象。
+        /// 有动画控制器则淡入被 FadeOut() 隐藏的那些模型；否则直接激活对象。
         /// </summary>
         public void FadeIn()
         {
             if (animator)
             {
-                // 淡入 动画渲染器
-                animator.FadeAnimator(true);
+                animator.ShowRenderers();
                 return;
             }
             // 无淡入淡出，直接激活对象
@@ -105,15 +104,14 @@ namespace Ale.AnimSimulatorSystem
 
         /// <summary>
         /// 淡出（临时隐藏，不销毁）。
-        /// 有动画控制器则淡出并禁用，同时保留动画数据以便 FadeIn() 恢复；
+        /// 有动画控制器则淡出并禁用正在显示的全部模型，同时保留动画数据以便 FadeIn() 恢复；
         /// 否则直接非激活对象。
         /// </summary>
         public void FadeOut()
         {
             if (animator)
             {
-                // clearAnimOnFadeOut=false：临时隐藏，仅禁用对象，保留动画数据
-                animator.FadeAnimator(false, clearAnimOnFadeOut: false);
+                animator.HideRenderers();
                 return;
             }
             // 无淡入淡出，直接非激活对象

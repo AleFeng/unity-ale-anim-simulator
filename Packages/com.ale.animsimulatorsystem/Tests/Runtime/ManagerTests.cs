@@ -410,6 +410,35 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(1f, _manager.GetComponentInChildren<FakeAnimator>().AlphaOf(body.transform));
         }
 
+        // 角色正用着专用模型：隐藏时一个都不剩，恢复时只有专用模型出现
+        [UnityTest]
+        public IEnumerator Stop_DedicatedRenderer_HidesAll_ThenShowsOnlyIt()
+        {
+            _loader.CreatePrefab = () =>
+            {
+                var animator = FakeAnimator.Create(new FAnimStateData { stateName = "ride", renderer = FakeAnimator.NewRenderer("part") });
+                animator.StateInitList = new[] { "ride" };
+                Set(animator.gameObject.AddComponent<AnimActor>(), "animator", animator);
+                return animator.gameObject;
+            };
+            CreateManager();
+            _manager.StartAnimSimulatorWithParam("A");
+            _loader.Complete(0);
+            yield return new WaitForSeconds(0.2f);
+            var actor = _manager.GetComponentInChildren<FakeAnimator>();
+            Assert.AreEqual(1f, actor.AlphaOf(actor.Part));
+
+            _manager.StopAnimSimulator(false);
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, actor.AlphaOf(actor.Part));
+            Assert.AreEqual(0f, actor.AlphaOf(actor.Body));
+
+            _manager.StartAnimSimulator();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, actor.AlphaOf(actor.Part));
+            Assert.AreEqual(0f, actor.AlphaOf(actor.Body));
+        }
+
         // 加载器当场完成（没装 Addressables 时）：先加载后开始，也照常出现
         [UnityTest]
         public IEnumerator Load_Sync_Shows()

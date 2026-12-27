@@ -28,10 +28,14 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>每条动画的时长（秒）。</summary>
         public float Duration = 0.1f;
 
+        /// <summary>第一个带专用渲染器的状态所用的渲染器。</summary>
+        public Component Part => _part;
+
         /// <summary>默认渲染器（名为 body 的子物体）。</summary>
         public Component Body => _body;
 
         [SerializeField] private Component _body; // 序列化：充当预制体时随实例化一起复制
+        [SerializeField] private Component _part;
         private FAnimStateData[] _states;
         private readonly Dictionary<Component, float> _alphas = new Dictionary<Component, float>();
         private readonly Dictionary<(Component, int), float> _progress = new Dictionary<(Component, int), float>();
@@ -39,9 +43,12 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>
         /// 建一个假角色。状态表在 <c>Awake</c> 时读取，所以只能在创建时给。
         /// 初始状态列表为空；状态要用专用渲染器时传 <see cref="NewRenderer"/> 的结果。
-        /// <para>要用 <c>AddAnimState</c> 时先等一帧：<c>Start</c> 会按初始状态列表整体切换，早加的状态会被它移除。</para>
+        /// <para><c>Start</c> 之前加的状态要等到 <c>Start</c> 才应用，用例要看结果时先等一帧。</para>
         /// </summary>
-        public static FakeAnimator Create(params FAnimStateData[] states)
+        public static FakeAnimator Create(params FAnimStateData[] states) => Create(false, states);
+
+        /// <summary>同上，另可指定是否「初始化时显示」。</summary>
+        public static FakeAnimator Create(bool isDisplayOnInit, params FAnimStateData[] states)
         {
             var go = new GameObject("FakeActor");
             go.SetActive(false);
@@ -51,10 +58,12 @@ namespace Ale.AnimSimulatorSystem.Tests
                 if (state.renderer) state.renderer.transform.SetParent(go.transform);
 
             var animator = go.AddComponent<FakeAnimator>();
+            animator._part = Array.Find(states, x => x.renderer).renderer;
             animator._body = body;
             animator._states = states;
             animator.StateInitList = Array.Empty<string>();
             animator.animFadeDuration = 0.02f;
+            animator.isDisplayOnInit = isDisplayOnInit;
             go.SetActive(true);
             return animator;
         }
@@ -76,7 +85,8 @@ namespace Ale.AnimSimulatorSystem.Tests
         protected override Component ResolveDefaultRenderer() => Body;
 
         protected override IEnumerable<FAnimStateData> EnumerateStateDatas()
-            => _states ?? new[] { new FAnimStateData { stateName = "idle" } }; // 实例化出来的副本带不过状态表，给一个默认的
+            // 实例化出来的副本带不过状态表，给两个默认的：idle 用默认渲染器，ride 用专用的
+            => _states ?? new[] { new FAnimStateData { stateName = "idle" }, new FAnimStateData { stateName = "ride", renderer = _part } };
 
         protected override bool PlayAnimOnRenderer(Component rendererParam, AnimData animData, int trackIndex)
         {

@@ -137,7 +137,8 @@ namespace Ale.AnimSimulatorSystem
             if (!GetComponent<CubismModel>())
                 AnimSimLog.Warn(this, $"本组件与 CubismModel 不在同一个物体上：" +
                                       $"CubismUpdateController 只调度同物体的 ICubismUpdatable，" +
-                                      $"分开挂会让拖拽 / 旋转 / 按压的逐帧采样被 Cubism 覆盖回起始帧。" +
+                                      $"分开挂会让拖拽 / 旋转 / 按压的逐帧采样被 Cubism 覆盖回起始帧，" +
+                                      $"模型隐藏时动作也会跟着停掉。" +
                                       $"请把本组件挂到模型根物体上。GameObject={gameObject.name}");
         }
 
@@ -252,6 +253,7 @@ namespace Ale.AnimSimulatorSystem
         // 该集合也就只写不读了，故删除。
         private bool _layerTableBuilt;
         private bool _layerOverflowWarned;
+        private bool _layerSharedWarned;
 
         // 一次性把显式映射灌进表里
         private void BuildLayerTable()
@@ -312,6 +314,38 @@ namespace Ale.AnimSimulatorSystem
             return layer;
         }
 
+        /// <summary>
+        /// 该层正被另一条轨道使用时告警一次：一层只能播一条动作，后播的会停掉先播的。
+        /// 两条都在「轨道映射」里显式指定的，视为有意为之。
+        /// </summary>
+        private void WarnIfLayerShared(int trackIndex, int layerIndex)
+        {
+            if (_layerSharedWarned || !TryFindTrackOnLayer(layerIndex, trackIndex, out int trackOther)) return;
+            if (IsTrackMappedExplicitly(trackIndex) && IsTrackMappedExplicitly(trackOther)) return;
+
+            _layerSharedWarned = true;
+            AnimSimLog.Warn(this,
+                $"轨道 {trackIndex} 与轨道 {trackOther} 都落在 Cubism 的第 {layerIndex} 层，后播的会停掉先播的（本告警只出一次）。" +
+                "自动分层不区分子轨道，Layer Count 不够时也会挤到一层——请在「轨道映射」里给它们指定不同的层。" +
+                $"GameObject={gameObject.name}");
+        }
+
+        private bool IsTrackMappedExplicitly(int trackIndex)
+            => live2DTrackLayers != null && Array.Exists(live2DTrackLayers, m => m.TrackIndex == trackIndex);
+
+        // 找出正在使用某一层的轨道，trackExcept 除外
+        private bool TryFindTrackOnLayer(int layerIndex, int trackExcept, out int trackFound)
+        {
+            foreach (var kv in _trackPlayState)
+            {
+                if (kv.Key == trackExcept || kv.Value.layerIndex != layerIndex) continue;
+                trackFound = kv.Key;
+                return true;
+            }
+            trackFound = -1;
+            return false;
+        }
+
         #endregion
 
         #region 后端契约实现-播放
@@ -359,6 +393,7 @@ namespace Ale.AnimSimulatorSystem
             }
 
             int layerIndex = MapTrackToLayer(trackIndex);
+            WarnIfLayerShared(trackIndex, layerIndex);
             float speed = Mathf.Abs(animData.speed);
             // 反向 / 暂停（速度 0）Cubism 都表达不了，只能走采样通道
             bool needScrub = animData.isReverse || speed <= 0f;
@@ -384,9 +419,9 @@ namespace Ale.AnimSimulatorSystem
                 return true;
             }
 
-            if (!live2DMotionController)
+            if (!IsMotionGraphAlive)
             {
-                AnimSimLog.Warn(this, $"未设置 CubismMotionController，" +
+                AnimSimLog.Warn(this, $"CubismMotionController 未设置，或它所在的模型已隐藏，" +
                                       $"无法播放 '{animName}'。GameObject={gameObject.name}");
                 return false;
             }
@@ -467,7 +502,7 @@ namespace Ale.AnimSimulatorSystem
         {
             weight = Mathf.Clamp01(weight);
             _layerWeight[layerIndex] = weight;
-            if (layerIndex > 0 && live2DMotionController)
+            if (layerIndex > 0 && IsMotionGraphAlive)
                 live2DMotionController.SetLayerWeight(layerIndex, weight);
         }
 
@@ -514,13 +549,12 @@ namespace Ale.AnimSimulatorSystem
         }
 
         /// <summary>
-        /// 批量把 1 号及以上的层权重置 0。
+        /// 把 1 号及以上、从未被本类记过账的层权重置 0。初始化用。
         /// <para><b>为什么需要</b>：<c>CubismMotionController.OnEnable</c> 把所有层的混合器权重初始化成 1.0，
         /// 空层满权重会以默认值压住基准层的输出——没有任何场景需要这个副作用。</para>
+        /// <para>stateInitList 的播放先于 <see cref="OnAnimatorStart"/> 执行，已设过权重的层不能碰。</para>
         /// </summary>
-        /// <param name="onlyUntouched">true = 只清从未被本类记账过的层（初始化用——stateInitList 的播放
-        /// 先于 <see cref="OnAnimatorStart"/> 执行，已设过权重的层不能碰）；false = 全清（清场用）。</param>
-        private void ZeroLayerWeights(bool onlyUntouched)
+        private void ZeroUntouchedLayerWeights()
         {
             if (!live2DMotionController) return;
 
@@ -528,7 +562,7 @@ namespace Ale.AnimSimulatorSystem
             {
                 for (int i = 1; i < live2DMotionController.LayerCount; i++)
                 {
-                    if (onlyUntouched && _layerWeight.ContainsKey(i)) continue;
+                    if (_layerWeight.ContainsKey(i)) continue;
                     SetLayerWeightImmediate(i, 0f);
                 }
             }
@@ -591,7 +625,7 @@ namespace Ale.AnimSimulatorSystem
                 if ((resumeAnimData.isReverse || resumeAnimData.isProgressDriven) && PlayAnimOnRenderer(rendererParam, resumeAnimData, trackIndex)) return;
 
                 var clip = FindClip(resumeAnimData.ResolveAnimName());
-                if (clip && live2DMotionController)
+                if (clip && IsMotionGraphAlive)
                 {
                     // 不先 Stop：Cubism 的交叉淡化靠残留在 _playingMotions 里的上一条当淡出源。
                     // （scrub 来源例外——它已停、层是空的，此时叠播就是普通起播。）
@@ -692,23 +726,40 @@ namespace Ale.AnimSimulatorSystem
         // 实际行为就是「停掉该层的剪辑」，故此处固定传 0。
         private void StopNativeOnLayer(int layerIndex)
         {
-            if (!live2DMotionController) return;
+            if (!IsMotionGraphAlive) return;
             if (layerIndex < 0 || layerIndex >= live2DMotionController.LayerCount) return;
             live2DMotionController.StopAnimation(0, layerIndex);
         }
 
+        // 控制器停用时会销毁播放图，此时再起播、写层权重或停层会抛异常；重新启用时它从头建图，也就不用停
+        private bool IsMotionGraphAlive => live2DMotionController && live2DMotionController.isActiveAndEnabled;
+
         /// <inheritdoc/>
+        /// <remarks>
+        /// 各模型共用一个动作控制器，只能清属于这个模型的：换模型时，旧模型淡出完，新模型的动作已经在播了。
+        /// 已经停下、层权重还在淡出的不用管，淡完自己会停。
+        /// </remarks>
         protected override void ClearRendererAnim(Component rendererParam)
         {
-            if (live2DMotionController) live2DMotionController.StopAllAnimation();
-            _trackPlayState.Clear();
+            _trackKeyScratch.Clear();
+            foreach (var kv in _trackPlayState)
+                if (!kv.Value.renderController || kv.Value.renderController == rendererParam) _trackKeyScratch.Add(kv.Key);
 
-            // 清场连带掐断全部在途的层权重补间——它们挂的完成回调此刻已无意义，
-            // 也不能让旧补间在下一次播放时还往层上写权重。层权重一并归零。
-            foreach (var handle in _layerWeightTween.Values) handle.Kill();
-            _layerWeightTween.Clear();
-            ZeroLayerWeights(onlyUntouched: false);
+            foreach (int trackIndex in _trackKeyScratch)
+            {
+                int layerIndex = _trackPlayState[trackIndex].layerIndex;
+                _trackPlayState.Remove(trackIndex);
+                if (TryFindTrackOnLayer(layerIndex, trackIndex, out _)) continue; // 层上还有别的轨道在用
+
+                // 旧补间不能留到下一次播放时还往层上写权重
+                KillLayerWeightTween(layerIndex);
+                StopNativeOnLayer(layerIndex);
+                SetLayerWeightImmediate(layerIndex, 0f);
+            }
         }
+
+        // 遍历 _trackPlayState 并删除其中的项时，先把键存到这里
+        private readonly List<int> _trackKeyScratch = new List<int>();
 
         /// <inheritdoc/>
         protected override float GetAnimDuration(Component rendererParam, string animName)
@@ -808,7 +859,7 @@ namespace Ale.AnimSimulatorSystem
 
             // 清掉 CubismMotionController.OnEnable 留下的幻影满权重空层。
             // 只清没记过账的层：stateInitList 的初始状态在基类 Start 里已先播出去、权重已设好，不能碰。
-            ZeroLayerWeights(onlyUntouched: true);
+            ZeroUntouchedLayerWeights();
         }
 
         /// <summary>推进自动倒放的轨道，再把所有处于采样通道的轨道按当前进度重新写一遍。</summary>

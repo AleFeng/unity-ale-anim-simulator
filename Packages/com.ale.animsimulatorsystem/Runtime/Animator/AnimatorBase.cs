@@ -220,8 +220,10 @@ namespace Ale.AnimSimulatorSystem
             // 初始化 皮肤
             InitSkin();
 
-            // 设置初始状态
-            SwitchAnimStateArray(stateInitList);
+            // 设置初始状态，连同 Start 之前由外部增删、切换的
+            _isStateReady = true;
+            SwitchAnimStateArray(_statesBeforeStart?.ToArray() ?? stateInitList);
+            _statesBeforeStart = null;
 
             // 子类的初始化扩展
             OnAnimatorStart();
@@ -290,6 +292,10 @@ namespace Ale.AnimSimulatorSystem
         // 当前状态 列表
         private readonly List<string> _listStateCurrent = new List<string>();
 
+        // Start 之前状态的增删与切换先记在这里，由 Start 一次应用；为 null 表示没人动过，用初始状态列表
+        private List<string> _statesBeforeStart;
+        private bool _isStateReady;
+
         // 状态名称:状态数据 字典。通过 名称 快速查找 对应数据
         private readonly Dictionary<string, FAnimStateData> _dicStateData =
             new Dictionary<string, FAnimStateData>();
@@ -309,8 +315,8 @@ namespace Ale.AnimSimulatorSystem
         private void InitAnimState()
         {
             // 初始化时 设置默认渲染器 隐藏或显示
-            if (DefaultRenderer && isDisplayOnInit == false)
-                HideRendererImmediate(DefaultRenderer);
+            if (isDisplayOnInit == false) HideRendererImmediate(DefaultRenderer);
+            else if (DefaultRenderer) _shownRenderers.Add(DefaultRenderer);
 
             // 初始化状态数据字典
             _dicStateData.Clear();
@@ -336,6 +342,7 @@ namespace Ale.AnimSimulatorSystem
         private void HideRendererImmediate(Component rendererParam)
         {
             if (!rendererParam) return;
+            _shownRenderers.Remove(rendererParam);
             SetRendererAlpha(rendererParam, 0f);
             if (CanDeactivateRenderer(rendererParam)) rendererParam.gameObject.SetActive(false);
         }
@@ -356,10 +363,17 @@ namespace Ale.AnimSimulatorSystem
         private Component ResolveStateRenderer(FAnimStateData stateData)
             => stateData.renderer ? stateData.renderer : DefaultRenderer;
 
-        /// <summary>添加 动画状态。</summary>
+        /// <summary>添加 动画状态。<c>Start</c> 之前添加的，与初始状态一起在 <c>Start</c> 时生效。</summary>
         public void AddAnimState(string state)
         {
             if (string.IsNullOrEmpty(state)) return;
+
+            if (!_isStateReady)
+            {
+                _statesBeforeStart = _statesBeforeStart ?? new List<string>(stateInitList);
+                _statesBeforeStart.Add(state);
+                return;
+            }
 
             // 如果状态已存在，则不处理
             if (_listStateCurrent.Contains(state)) return;
@@ -490,6 +504,13 @@ namespace Ale.AnimSimulatorSystem
         {
             if (string.IsNullOrEmpty(state)) return;
 
+            if (!_isStateReady)
+            {
+                _statesBeforeStart = _statesBeforeStart ?? new List<string>(stateInitList);
+                _statesBeforeStart.RemoveAll(x => x == state);
+                return;
+            }
+
             // 如果状态不存在，则不处理
             if (!_listStateCurrent.Contains(state)) return;
 
@@ -552,10 +573,19 @@ namespace Ale.AnimSimulatorSystem
             _dicRendererUsageCount[rendererComp] = count;
         }
 
-        /// <summary>切换状态列表：整体切换到新的一组状态（差集移除、新增添加）。</summary>
+        /// <summary>
+        /// 切换状态列表：整体切换到新的一组状态（差集移除、新增添加）。
+        /// <c>Start</c> 之前切换的在 <c>Start</c> 时生效，并取代初始状态。
+        /// </summary>
         public void SwitchAnimStateArray(string[] states)
         {
             if (states == null) return;
+
+            if (!_isStateReady)
+            {
+                _statesBeforeStart = new List<string>(states);
+                return;
+            }
 
             // 与现有的 状态列表 进行对比，移除不存在的状态，添加新的状态
             var statesToRemove = new List<string>();
@@ -1064,6 +1094,7 @@ namespace Ale.AnimSimulatorSystem
 
             if (isFadeIn) _shownRenderers.Add(rendererParam);
             else _shownRenderers.Remove(rendererParam);
+            _hiddenRenderers.Remove(rendererParam);
 
             // 如果是淡入，确保对象是激活状态
             if (isFadeIn)
@@ -1105,6 +1136,41 @@ namespace Ale.AnimSimulatorSystem
                 owner: this));
 
             _dicRendererFadeHandle[rendererParam] = handleFadeNew;
+        }
+
+        // 被 HideRenderers 隐藏、等着恢复的渲染器。之后又单独淡入 / 淡出过的不算
+        private readonly HashSet<Component> _hiddenRenderers = new HashSet<Component>();
+
+        /// <summary>临时隐藏：淡出正在显示的全部渲染器，保留动画数据，由 <see cref="ShowRenderers"/> 恢复。</summary>
+        internal void HideRenderers()
+        {
+            foreach (var rendererComp in new List<Component>(_shownRenderers))
+            {
+                if (!rendererComp) continue; // 已销毁的传进去会被当成默认渲染器
+                FadeAnimator(false, rendererComp, clearAnimOnFadeOut: false);
+                _hiddenRenderers.Add(rendererComp);
+            }
+        }
+
+        /// <summary>
+        /// 恢复显示：淡入 <see cref="HideRenderers"/> 隐藏的那几个。
+        /// 不是由它隐藏的，淡入当前状态用到的；从没用过状态的角色，淡入默认的。
+        /// </summary>
+        internal void ShowRenderers()
+        {
+            _hiddenRenderers.RemoveWhere(x => !x);
+            _shownRenderers.RemoveWhere(x => !x);
+            var renderers = new List<Component>(_hiddenRenderers);
+            if (renderers.Count == 0)
+            {
+                if (_shownRenderers.Count > 0) return;
+                foreach (var kv in _dicRendererUsageCount)
+                    if (kv.Key && kv.Value > 0) renderers.Add(kv.Key);
+                if (_dicRendererUsageCount.Count == 0) renderers.Add(DefaultRenderer);
+            }
+
+            foreach (var rendererComp in renderers)
+                FadeAnimator(true, rendererComp);
         }
 
         /// <summary>
@@ -1172,6 +1238,7 @@ namespace Ale.AnimSimulatorSystem
         {
             // 移除所有状态
             _listStateCurrent.Clear();
+            _statesBeforeStart = null;
 
             // 清除所有 挂起中的 起播延时 与 单次完成计时
             ClearAllAnimStartDelay();
@@ -1186,6 +1253,9 @@ namespace Ale.AnimSimulatorSystem
             // 其他渲染器
             foreach (var kv in _dicRendererUsageCount)
                 ClearRenderer(kv.Key);
+            // 用 PlayAnim 指定渲染器播的，不一定进过状态
+            foreach (var kv in _trackToRenderer)
+                ClearRenderer(kv.Value);
             _dicRendererUsageCount.Clear();
             // ClearRenderer 只清了各渲染器名下的调度，外层这张表本身还留着一堆空字典
             _dicRendererTrackToLoopHandle.Clear();

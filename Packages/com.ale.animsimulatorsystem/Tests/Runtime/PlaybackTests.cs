@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
@@ -123,6 +124,153 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             CollectionAssert.AreEqual(new[] { "Play:body:10:idle", "Stop:body:10", "Clear:body" }, _animator.Calls);
             CollectionAssert.Contains(_animator.Log, "Alpha:body:1");
+        }
+
+        // 初始状态在前、后加的在后：同一条轨道上后加的盖住初始的
+        [UnityTest]
+        public IEnumerator State_AddBeforeStart_KeepsInitialAndAdded()
+        {
+            _animator = CreateIdleRun();
+            _animator.AddAnimState("run");
+            yield return null;
+
+            CollectionAssert.AreEqual(new[] { "Play:body:10:idle", "Play:body:10:run" }, _animator.Calls);
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [UnityTest]
+        public IEnumerator State_SwitchBeforeStart_ReplacesInitial([Values(false, true)] bool isAddAfter)
+        {
+            _animator = CreateIdleRun();
+            _animator.SwitchAnimStateArray(new[] { "run" });
+            if (isAddAfter) _animator.AddAnimState("stay");
+            yield return null;
+
+            CollectionAssert.AreEqual(isAddAfter ? new[] { "Play:body:10:run", "Play:body:30:stay" } : new[] { "Play:body:10:run" }, _animator.Calls);
+        }
+
+        [UnityTest]
+        public IEnumerator State_RemoveBeforeStart_DropsInitial()
+        {
+            _animator = CreateIdleRun();
+            _animator.RemoveAnimState("idle");
+            yield return null;
+
+            CollectionAssert.IsEmpty(_animator.Calls);
+            CollectionAssert.AreEqual(new[] { "idle" }, _animator.StateInitList); // 配置本身不能被改
+        }
+
+        private static FakeAnimator CreateIdleRun()
+        {
+            var animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { Loop("run") } },
+                new FAnimStateData { stateName = "stay", animDatas = new[] { new AnimData("stay", 30, isLoop: true) } });
+            animator.StateInitList = new[] { "idle" };
+            return animator;
+        }
+
+        [UnityTest]
+        public IEnumerator Actor_HideThenShow_OnlyShownRenderersReturn([Values(false, true)] bool isBodyShown)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, isBodyShown ? new[] { "idle", "ride" } : new[] { "ride" });
+            float bodyAlpha = isBodyShown ? 1f : 0f;
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(bodyAlpha, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+            _animator.Log.Clear();
+
+            actor.FadeOut();
+            actor.FadeOut(); // 重复隐藏不能把记住的冲掉
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(0f, _animator.AlphaOf(part));
+            Assert.IsFalse(part.gameObject.activeSelf);
+
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(bodyAlpha, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+            CollectionAssert.IsEmpty(_animator.Calls); // 只是隐藏，动画没有清掉重播
+        }
+
+        // 隐藏期间换了状态的，恢复时不能把旧状态的模型带回来
+        [UnityTest]
+        public IEnumerator Actor_SwitchStateWhileHidden_OldRendererStaysHidden()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle");
+            yield return new WaitForSeconds(0.2f);
+
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.2f);
+            _animator.SwitchAnimStateArray(new[] { "ride" });
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+        }
+
+        // 隐藏期间状态都移除了：没有要显示的，默认模型也不该冒出来
+        [UnityTest]
+        public IEnumerator Actor_RemoveStateWhileHidden_NothingReturns()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "ride");
+            yield return new WaitForSeconds(0.2f);
+
+            actor.FadeOut();
+            _animator.RemoveAnimState("ride");
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(0f, _animator.AlphaOf(part));
+        }
+
+        [UnityTest]
+        public IEnumerator ClearAllAnim_ClearsRendererWithoutState()
+        {
+            _animator = FakeAnimator.Create();
+            var part = FakeAnimator.NewRenderer("part");
+            part.transform.SetParent(_animator.transform);
+            yield return null;
+            _animator.PlayAnim(part, Loop("idle"));
+            _animator.ClearAllAnim();
+            CollectionAssert.Contains(_animator.Calls, "Clear:part");
+        }
+
+        // 没有状态、靠「初始化时显示」露面的角色
+        [UnityTest]
+        public IEnumerator Actor_DisplayOnInitWithoutState_HidesAndReturns()
+        {
+            _animator = FakeAnimator.Create(true);
+            var actor = AddActor();
+            yield return null;
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+        }
+
+        private AnimActor CreateActorWithPart(Component part, params string[] states)
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "ride", renderer = part, animDatas = new[] { new AnimData("ride", 11, isLoop: true) } });
+            _animator.StateInitList = states;
+            return AddActor();
+        }
+
+        private AnimActor AddActor()
+        {
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            typeof(AnimActor).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(actor, _animator);
+            return actor;
         }
 
         [UnityTest]

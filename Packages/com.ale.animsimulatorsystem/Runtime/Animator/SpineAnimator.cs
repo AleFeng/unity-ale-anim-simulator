@@ -132,8 +132,12 @@ namespace Ale.AnimSimulatorSystem
         // 倒放时 TrackTime 仍从 0 往上走，由 Spine 在应用姿势时换算成「时长 - 时间」。
         private static void ApplyDirectionAndSpeed(TrackEntry trackEntry, bool isReverse, float speed)
         {
+            isReverse &= trackEntry.Animation.Duration > 0f; // 单帧姿势没有方向，倒着换算只会得到负的时间
             trackEntry.Reverse = isReverse;
             trackEntry.TimeScale = speed;
+            // 单次播放的时间会一直越过结尾，倒放换算过来就是负的，那里没有关键帧，姿势会跳。
+            // 只有终点小于动画时长时 Spine 才会停在终点，故收进一点点，让它播完停在开头。
+            if (isReverse && !trackEntry.Loop) trackEntry.AnimationEnd = trackEntry.Animation.Duration * 0.9999f;
             // Spine 回收 TrackEntry 时不重置 Reverse，不还原的话会带给下一个直接调用 AnimationState 的人
             if (isReverse) trackEntry.Dispose += entry => entry.Reverse = false;
         }
@@ -231,7 +235,9 @@ namespace Ale.AnimSimulatorSystem
         {
             var entry = GetTrackEntry(rendererParam, trackIndex);
             if (entry?.Animation == null || entry.Animation.Duration <= 0f) return 0f;
-            float progress = Mathf.Clamp01(entry.TrackTime / entry.Animation.Duration);
+            // 循环时 TrackTime 一直累加，只取这一遍的
+            float time = entry.Loop ? entry.TrackTime % entry.Animation.Duration : entry.TrackTime;
+            float progress = Mathf.Clamp01(time / entry.Animation.Duration);
             // 对外的进度始终是 0 为动画开头、1 为结尾，与播放方向无关
             return entry.Reverse ? 1f - progress : progress;
         }

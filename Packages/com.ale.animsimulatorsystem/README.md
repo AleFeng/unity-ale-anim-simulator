@@ -276,6 +276,12 @@ Spine 的 Unity 运行时以 **git URL** 分发（不在 UPM 注册表中），�
 
 用 `SwitchAnimStateArray` 切换状态时，新旧状态共用的模型一直显示，只换动画；只有旧状态用到的模型淡出，只有新状态用到的淡入。状态名不在列表里时，控制台会警告并列出可用的名称。
 
+角色刚创建就可以增删、切换状态，不必等初始化完成，三个后端都一样：
+
+- `AddAnimState` / `RemoveAnimState`：在 State Init List 的基础上增减，初始状态保留。
+- `SwitchAnimStateArray`：取代 State Init List，只用你给的这一组。
+- 都在角色的 `Start` 时一起生效。State Init List 要改的话，在增删之前改。
+
 ### 四、Spine 皮肤
 
 Spine 的 Skin 是骨架数据里的一等公民，因此**皮肤名直接就是 Spine 中制作时的皮肤名**（含文件夹路径时用 `/` 分隔，例如 `clothes/dress-green`），不需要像 Live2D 那样另做映射配置。
@@ -353,11 +359,11 @@ Cubism 在 URP 下**不看相机的 `Culling Mask`**：每台相机（含相机�
 Live2D 角色预制体的搭法与 Spine 一致，只是组件不同：
 
 - 模型根物体上，除了 Cubism 导入时自带的组件外，还需要 **`CubismFadeController`**（指定模型的 `.fadeMotionList` 资产）与 **`CubismMotionController`**（设置 Layer Count）——它们是 Cubism 播放动作的前提。
-- 挂载 **`Live2DAnimator`**，并配置：
+- 在默认模型的根物体上挂载 **`Live2DAnimator`**（挂在父物体上的话，这个模型一隐藏动作就停了），并配置：
   - **Live2D Render Controller**：模型的 `CubismRenderController`。本系统以它作为「渲染器」，淡入淡出即补间它的 Opacity。
   - **Live2D Motion Controller**：上面添加的 `CubismMotionController`。
   - **Live2D State Data**：状态名 → 该状态要播的一组动画。与 Spine 的状态数据列表一一对应。
-    - 其中的 **Live2D Render Controller**（可选）是该状态专用的模型，留空则用默认的。它只决定淡入淡出哪个模型，动作一律由上面那一个 Live2D Motion Controller 播放。多个模型同时显示时，各状态的动画要配不同的 Anim Track Sub，否则控制台会警告一次。
+    - 其中的 **Live2D Render Controller**（可选）是该状态专用的模型，留空则用默认的。它要和默认模型并排放，不能放在另一个模型的物体下面，否则 Cubism 会报错。它只决定淡入淡出哪个模型：动作一律由上面那一个 Live2D Motion Controller 播放，**只有控制器所在的模型会动，专用模型显示出来是静止的**（倒放、拖拽、旋转、按压除外）。多个模型同时显示时，各状态的动画要配不同的轨道，并落在不同的层上：只改 Anim Track Sub 不够，还要在[轨道映射](#四轨道--层-映射)里给它们指定不同的层。没配好时控制台会警告一次。
 - 根物体上再挂 **`AnimActor`**，把 `Live2DAnimator` 拖到它的 Animator 栏。之后的皮肤组、动画动作播放器配置与 Spine 完全相同。
 
 ### 三、动作查找表（必填）
@@ -379,6 +385,7 @@ Cubism **没有「按名查找动作」的 API**——motion3.json 导入后会�
 
 - 未显式指定的轨道，自 2.3.0 起**按轨道在 `EAnimTrack` 中的序数自动分层**（钳制在 Layer Count 内）。序数保序，故「高轨道的层号永远不低于低轨道」恒成立；且与播放顺序无关，同一份配置每次都算出同一个层号。
 - 层数不够时，序数超出范围的高轨道会被钳到最后一层、互相覆盖，首次发生时**告警一次**——请显式指定映射，或调大 Layer Count。
+- **自动分层不看子轨道**：Body/0 与 Body/1 会落到同一层，后播的停掉先播的，控制台会**告警一次**。要让它们同时播，给其中一条显式指定一个空着的层。两条都是你显式指到同一层的，不告警。
 - 映射里的层索引若超出 Layer Count，选中组件时 Inspector 就会告警，不必等到运行时才发现。
 - **0 号层是层混合器的基准层，权重恒为 1**。需要用轨道混合权重的动画，不要落到 0 号层上。
 
@@ -867,7 +874,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - Ui Display Action Name：显示动作名称。玩家在UI中，看到的这个动画动作的名称。自 2.2.0 起是 `TextValue`：上面一行直接填**纯文本**；启用 `ATK_LOCALIZATION` 后，下方还会多出一个「本地化」栏可选多语言条目，取不到时自动回退到纯文本。
   - Action Icon：动作图标。这个图标 会显示在UI中，作为这个动画动作的预览图标。
   - Anim Track：动画轨道。用于不同类型的动画的区分，便于分类整理。不同轨道的动画 可以同时播放。在上面的 Anim Track Default(动画轨道默认值)中，配置了默认的动画轨道，如果在这里没有 指定动画轨道(设置为None)，就会使用默认的动画轨道。
-  - Anim Track Sub：动画子轨道。用于同一类型动画的区分，便于分类整理。不同子轨道的动画 可以同时播放。在上面的 Anim Track Sub Default(动画子轨道默认值)中，配置了默认的动画子轨道，如果在这里没有 指定动画子轨道(设置为None)，就会使用默认的动画子轨道。
+  - Anim Track Sub：动画子轨道。用于同一类型动画的区分，便于分类整理。不同子轨道的动画 可以同时播放。（Live2D 还要在[轨道映射](#四轨道--层-映射)里给它们指定不同的层。）在上面的 Anim Track Sub Default(动画子轨道默认值)中，配置了默认的动画子轨道，如果在这里没有 指定动画子轨道(设置为None)，就会使用默认的动画子轨道。
   - Show Gizmos：显示线框。在Scene场景视图中，是否显示这个动画动作的交互范围的线框。便于调整交互范围的位置与大小。
   - Action Operation Type：动作操作类型。这个动画动作 是通过什么方式 来触发的。
     - Click(点击)：点击后，直接播放 动画动作。
