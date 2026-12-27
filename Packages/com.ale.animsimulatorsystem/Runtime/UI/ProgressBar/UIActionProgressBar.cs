@@ -99,6 +99,37 @@ namespace Ale.AnimSimulatorSystem
             RefreshAvailable();
         }
 
+        #region 存档
+        // 每次读档加一。起播前后对不上，说明中途读过档，那次起播与现在的进度无关
+        private int _loadVersion;
+
+        /// <summary>读档。条件不满足、正隐藏着的也照样恢复；够自动触发门槛的，随后照常触发。</summary>
+        /// <param name="progressValue">进度值，按现在的配置收进范围</param>
+        /// <param name="actionPlayedCounts">各条动作播放配置已播放的次数。缺的按 0 次算</param>
+        internal void LoadProgress(float progressValue, List<int> actionPlayedCounts)
+        {
+            InitProgressValue(ClampProgressValue(progressValue), ProgressValueMax);
+
+            var actionPlayConfigs = _actionProgressBarConfig?.actionPlayConfigs;
+            for (int i = 0; i < (actionPlayConfigs?.Length ?? 0); i++)
+                _dicActionPlayCounter[actionPlayConfigs[i]] =
+                    actionPlayedCounts != null && i < actionPlayedCounts.Count ? actionPlayedCounts[i] : 0;
+
+            _loadVersion++;
+            _isAutoPlayPending = true;
+            _autoPlayRetryTime = 0f;
+        }
+
+        /// <summary>各条动作播放配置已播放的次数，与配置的先后一致。</summary>
+        internal List<int> GetActionPlayedCounts()
+        {
+            var actionPlayedCounts = new List<int>();
+            foreach (var actionPlayConfig in _actionProgressBarConfig?.actionPlayConfigs ?? new ActionPlayConfig[0])
+                actionPlayedCounts.Add(_dicActionPlayCounter.TryGetValue(actionPlayConfig, out int playedCount) ? playedCount : 0);
+            return actionPlayedCounts;
+        }
+        #endregion
+
         /// <summary>
         /// 钳制 进度值：限制在 [0, 进度限制值] 内。
         /// 进度限制值 &lt;= 0 表示不限制上限。
@@ -154,9 +185,10 @@ namespace Ale.AnimSimulatorSystem
             // 播成时在开始回调里清零
             _autoPlayRetryTime = Time.time + AutoPlayRetryInterval;
             float progressValuePrev = ProgressValueCurrent;
+            int loadVersion = _loadVersion;
             PlayAnimAction(actionPlayConfig);
             // 进度没有减少（消耗配成 0，或动作又加回来了）时不接着触发，否则会没完没了地连播
-            if (ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
+            if (loadVersion == _loadVersion && ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
         }
         #endregion
 
@@ -271,6 +303,7 @@ namespace Ale.AnimSimulatorSystem
                         break;
                 }
 
+                int loadVersion = _loadVersion;
                 // 自动播放动作
                 manager.PlayAnimActionPlayerByType
                 (
@@ -284,12 +317,15 @@ namespace Ale.AnimSimulatorSystem
                             return;
                         }
                         
+                        // 「选择」类型要等玩家挑动作，等待期间读了档的，不能扣新存档的进度
+                        if (loadVersion != _loadVersion) return;
+
                         _autoPlayRetryTime = 0f;
-                        // 消耗 进度值
-                        ModifyProgressValue(-actionPlayConfig.progressValueConsumed);
-                        // 累计 播放次数
+                        // 累计 播放次数。要赶在消耗之前：消耗会发出通知，外部可能就在那时存档
                         if (!_dicActionPlayCounter.TryAdd(actionPlayConfig, 1))
                             _dicActionPlayCounter[actionPlayConfig] += 1;
+                        // 消耗 进度值
+                        ModifyProgressValue(-actionPlayConfig.progressValueConsumed);
                     }
                 );
             }

@@ -16,13 +16,15 @@ namespace Ale.AnimSimulatorSystem.Tests
     public class ManagerTests
     {
         /// <summary>手动控制完成时机与先后的加载器，并按地址记句柄的引用数。</summary>
-        private sealed class ManualLoader : IAssetLoader
+        internal sealed class ManualLoader : IAssetLoader
         {
             public readonly List<(string address, Action<Object> onLoaded)> Requests = new List<(string, Action<Object>)>();
             public readonly Dictionary<string, int> Refs = new Dictionary<string, int>();
             public Transform PrefabRoot;
             public Func<GameObject> CreatePrefab = () => new GameObject("Prefab", typeof(AnimActor));
             public bool IsSync;
+            /// <summary>由地址得出预制体名。</summary>
+            public Func<string, string> GetPrefabName = address => address;
 
             /// <summary>让第 index 次请求完成。</summary>
             public void Complete(int index, bool isSuccess = true)
@@ -31,7 +33,7 @@ namespace Ale.AnimSimulatorSystem.Tests
                 if (isSuccess)
                 {
                     prefab = CreatePrefab();
-                    prefab.name = Requests[index].address;
+                    prefab.name = GetPrefabName(Requests[index].address);
                     prefab.transform.SetParent(PrefabRoot);
                 }
                 Requests[index].onLoaded(prefab);

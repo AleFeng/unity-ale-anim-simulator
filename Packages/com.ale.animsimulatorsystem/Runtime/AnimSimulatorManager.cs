@@ -1521,13 +1521,16 @@ namespace Ale.AnimSimulatorSystem
             ActorSlot.LoadByName(testActorName);
         }
         
-        // 角色 资产槽。比背景多两件事：角色初始化完成后、以及角色卸载后，都要刷新皮肤组列表 UI。
+        // 角色 资产槽。比背景多两件事：加载时穿上、卸载前记下它的穿着；初始化完成后与卸载后刷新皮肤组列表 UI。
         private AnimAssetSlot _actorSlot;
         private AnimAssetSlot ActorSlot => _actorSlot ??= new AnimAssetSlot(
             "角色", this,
             () => animSimulatorConfig ? animSimulatorConfig.actorAddressableFolder : null,
             onLoaded: animActor =>
             {
+                // 赶在角色的 Start 之前穿好，免得先闪一下默认皮肤
+                if (_actorSkinDic.TryGetValue(ActorSlot.PrefabName, out var skinData)) animActor.LoadData(skinData);
+
                 // 订阅 初始化完成事件。在Start中完成初始化后的回调。
                 animActor.OnInitComplete += loadedActor =>
                 {
@@ -1536,6 +1539,7 @@ namespace Ale.AnimSimulatorSystem
                         RefreshUIAnimActorSkinGroupList();
                 };
             },
+            onUnloading: RecordActorSkin,
             onUnloaded: RefreshUIAnimActorSkinGroupList);
 
         /// <summary>
@@ -1553,14 +1557,123 @@ namespace Ale.AnimSimulatorSystem
         }
         #endregion
 
+        #region 存档
+        // 每个出现过的角色的穿着（Key：角色预制体名）。当前这一位以身上的为准，卸载或存档时才记进来
+        private readonly Dictionary<string, AnimActorSaveData> _actorSkinDic = new Dictionary<string, AnimActorSaveData>();
+
+        // 记下 当前角色的穿着
+        private void RecordActorSkin()
+        {
+            if (AnimActorCurrent) _actorSkinDic[ActorSlot.PrefabName] = AnimActorCurrent.SaveData();
+        }
+
+        /// <summary>
+        /// 导出整体存档：全部进度条的等级、进度与已播放次数，以及每个出现过的角色的穿着。
+        /// 存到哪、什么时候存由外部决定。
+        /// </summary>
+        public AnimSimulatorSaveData SaveData()
+        {
+            var data = new AnimSimulatorSaveData();
+            foreach (var pair in _progressBarInstanceDic)
+            {
+                if (pair.Value is UILevelProgressBar levelBar)
+                    data.levelProgressBars.Add(new AnimSimulatorSaveData.LevelProgressBarData
+                    {
+                        progressName = pair.Key, level = levelBar.LevelNumber, exp = levelBar.ProgressValueCurrent,
+                    });
+                else if (pair.Value is UIActionProgressBar actionBar)
+                    data.actionProgressBars.Add(new AnimSimulatorSaveData.ActionProgressBarData
+                    {
+                        progressName = pair.Key, progressValue = actionBar.ProgressValueCurrent,
+                        actionPlayedCounts = actionBar.GetActionPlayedCounts(),
+                    });
+            }
+
+            RecordActorSkin();
+            foreach (var actor in _actorSkinDic)
+            {
+                var actorData = new AnimSimulatorSaveData.ActorData { actorName = actor.Key };
+                foreach (var skinGroup in actor.Value.skinGroupToSelectedSkinMap)
+                    actorData.skinGroups.Add(new AnimSimulatorSaveData.SkinGroupData
+                    {
+                        skinGroupName = skinGroup.Key, skinNames = new List<string>(skinGroup.Value),
+                    });
+                data.actors.Add(actorData);
+            }
+            return data;
+        }
+
+        /// <summary>
+        /// 读回整体存档，整份替换现在的状态：存档里没有的进度条归零，没有的角色换回默认穿着。
+        /// 现在的配置里已经删掉的进度条与皮肤会跳过。
+        /// <para>角色在场的立刻换装，还没加载的等它出现时穿上。不触发 <see cref="UILevelProgressBar.OnLevelNumberChanged"/>。</para>
+        /// </summary>
+        /// <param name="data">存档数据。为 <c>null</c> 或里面什么都没有时警告一条，现有状态不变。</param>
+        public void LoadData(AnimSimulatorSaveData data)
+        {
+            // 还没初始化时一条进度条都没有，读了等于丢掉，下次存档还会把玩家的文件覆盖成零
+            if (Instance != this)
+            {
+                AnimSimLog.Warn(this, "管理器还没初始化，已忽略本次读档。请在 Start 或更晚的时候调用。");
+                return;
+            }
+
+            // 数据来自玩家的文件，外部的序列化库可能给出 null 的列表与元素
+            var levelBars = data?.levelProgressBars ?? new List<AnimSimulatorSaveData.LevelProgressBarData>();
+            var actionBars = data?.actionProgressBars ?? new List<AnimSimulatorSaveData.ActionProgressBarData>();
+            var actors = data?.actors ?? new List<AnimSimulatorSaveData.ActorData>();
+            if (levelBars.Count + actionBars.Count + actors.Count == 0)
+            {
+                AnimSimLog.Warn(this, "传入的存档是空的，已忽略，现有进度不变。");
+                return;
+            }
+
+            foreach (var pair in _progressBarInstanceDic)
+            {
+                if (pair.Value is UILevelProgressBar levelBar)
+                {
+                    var barData = levelBars.Find(x => x?.progressName == pair.Key);
+                    levelBar.LoadProgress(this, barData?.level ?? 0, barData?.exp ?? 0f);
+                }
+                else if (pair.Value is UIActionProgressBar actionBar)
+                {
+                    var barData = actionBars.Find(x => x?.progressName == pair.Key);
+                    actionBar.LoadProgress(barData?.progressValue ?? 0f, barData?.actionPlayedCounts);
+                }
+            }
+
+            _actorSkinDic.Clear();
+            foreach (var actorData in actors)
+            {
+                if (string.IsNullOrEmpty(actorData?.actorName)) continue;
+                var skinData = new AnimActorSaveData();
+                foreach (var skinGroup in actorData.skinGroups ?? new List<AnimSimulatorSaveData.SkinGroupData>())
+                    if (skinGroup?.skinGroupName != null && skinGroup.skinNames != null)
+                        skinData.skinGroupToSelectedSkinMap[skinGroup.skinGroupName] = skinGroup.skinNames.ToArray();
+                _actorSkinDic[actorData.actorName] = skinData;
+            }
+            if (AnimActorCurrent)
+            {
+                // 先取出：下面脱换时外部可能在换装回调里存档，会把字典里的这一份盖掉
+                bool hasSkinData = _actorSkinDic.TryGetValue(ActorSlot.PrefabName, out var skinData);
+                // 先回到默认：存档里没提到的皮肤组，AnimActor.LoadData 会保持原样
+                AnimActorCurrent.ResetSkin();
+                if (hasSkinData) AnimActorCurrent.LoadData(skinData);
+            }
+
+            // 全部恢复完再刷新一次：条件可能同时看好几条进度条
+            NotifyConditionInputsChanged();
+        }
+        #endregion
+
         #region 资产槽
         /// <summary>
         /// 「按地址加载 → 实例化 → 持有 → 卸载」的资产槽，同一时刻只持有一份实例。
         ///
         /// <para>角色与背景走的是同一条链路。抽出本类之前，那是六对逐字重复的方法
         /// （加载 / 按地址加载 / 加载完成 / 卸载 / 淡入淡出）外加六个孪生字段，
-        /// 差别只有名字，以及角色侧在「加载完成」与「卸载后」各多一次皮肤组列表刷新
-        /// ——这两处差异由构造时传入的两个可选回调承担。</para>
+        /// 差别只有名字，以及角色侧在「加载完成」「卸载前」「卸载后」多做的事
+        /// ——这几处差异由构造时传入的可选回调承担。</para>
         /// </summary>
         private sealed class AnimAssetSlot
         {
@@ -1568,6 +1681,7 @@ namespace Ale.AnimSimulatorSystem
             private readonly AnimSimulatorManager _owner;   // 实例化时的父节点来源
             private readonly Func<string> _folderGetter;    // 从配置取 Addressable 文件夹；配置缺失时返回 null
             private readonly Action<AnimActor> _onLoaded;   // 加载完成且拿到 AnimActor 后的附加处理
+            private readonly Action _onUnloading;           // 实例被销毁前的附加处理
             private readonly Action _onUnloaded;            // 实例被销毁后的附加处理
 
             /// <summary>当前实例所用的资产地址；无实例时为 <c>null</c>。卸载时按同一地址释放。</summary>
@@ -1579,6 +1693,8 @@ namespace Ale.AnimSimulatorSystem
             public GameObject InstanceGo { get; private set; }
             /// <summary>当前实例上的动画演员组件；实例没挂该组件时为 <c>null</c>。</summary>
             public AnimActor Actor { get; private set; }
+            /// <summary>当前实例所用预制体的名称。</summary>
+            public string PrefabName { get; private set; }
 
             // 每次加载或卸载加一。加载完成时对不上，说明那次加载已经作废
             private int _version;
@@ -1588,12 +1704,13 @@ namespace Ale.AnimSimulatorSystem
             private GameObject _prefabWaiting;
 
             public AnimAssetSlot(string label, AnimSimulatorManager owner, Func<string> folderGetter,
-                                 Action<AnimActor> onLoaded = null, Action onUnloaded = null)
+                                 Action<AnimActor> onLoaded = null, Action onUnloading = null, Action onUnloaded = null)
             {
                 _label = label;
                 _owner = owner;
                 _folderGetter = folderGetter;
                 _onLoaded = onLoaded;
+                _onUnloading = onUnloading;
                 _onUnloaded = onUnloaded;
             }
 
@@ -1643,6 +1760,7 @@ namespace Ale.AnimSimulatorSystem
 
                 if (InstanceGo)
                 {
+                    _onUnloading?.Invoke();
                     // 本类不是 MonoBehaviour，Destroy 不在继承链上，需显式限定
                     UnityEngine.Object.Destroy(InstanceGo);
                     InstanceGo = null;
@@ -1702,11 +1820,8 @@ namespace Ale.AnimSimulatorSystem
                 InstanceGo = UnityEngine.Object.Instantiate(prefab, _owner.transform);
                 // 从实例上 获取 AnimActor组件
                 Actor = InstanceGo.GetComponent<AnimActor>();
-                if (!Actor) return;
-
-                // TODO:加载存档数据。
-                Actor.LoadData(new AnimActorSaveData());
-                _onLoaded?.Invoke(Actor);
+                PrefabName = prefab.name;
+                if (Actor) _onLoaded?.Invoke(Actor);
             }
         }
         #endregion

@@ -77,33 +77,39 @@ namespace Ale.AnimSimulatorSystem.Tests
         // 建管理器。进度条界面只有一个名为 main 的分组
         private void CreateManager(bool withActionList = false)
         {
-            var view = NewRect("View", _templates.transform).gameObject.AddComponent<UIProgressBarView>();
-            Set(view, "uiGroups", new[]
-                { new UIProgressBarView.FUiGroup { uiGroupName = "main", uiGroupRoot = NewRect("Main", view.transform) } });
-            _config.uiProgressBarViewPrefab = view;
-            _config.uiLevelProgressBarDefault = NewRect("LevelBar", _templates.transform).gameObject.AddComponent<UILevelProgressBar>();
-            _config.levelExpCurveConfigsDefault = new[] { new ExpCurveConfig { expBase = 100, expGrowthRate = 0f } };
-            var actionBar = NewRect("ActionBar", _templates.transform).gameObject.AddComponent<UIActionProgressBar>();
-            Set(actionBar, "button", actionBar.gameObject.AddComponent<Button>());
-            _config.uiActionProgressBarDefault = actionBar;
-            if (withActionList) _config.uiAnimActionListPrefab = CreateActionListTemplate();
-
-            var go = new GameObject("FakeManager");
-            go.SetActive(false);
-            _manager = go.AddComponent<AnimSimulatorManager>();
-            Set(_manager, "animSimulatorConfig", _config);
-            Set(_manager, "uiProgressBarViewRoot", NewRect("BarRoot", go.transform));
-            Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", go.transform));
-            go.SetActive(true);
-            _manager.StartAnimSimulator(); // 没开始时不自动触发
+            _manager = CreateManager(_config, _templates.transform, withActionList);
             _logs.Clear();
         }
 
-        // 视口高 150、行高 50，焦点线在正中
-        private UIAnimActionList CreateActionListTemplate()
+        internal static AnimSimulatorManager CreateManager(AnimSimulatorConfig config, Transform templates, bool withActionList)
         {
-            var cell = NewRect("Cell", _templates.transform, 100f, 50f).gameObject.AddComponent<UIAnimActionListBox>();
-            var root = NewRect("ActionList", _templates.transform);
+            var view = NewRect("View", templates).gameObject.AddComponent<UIProgressBarView>();
+            Set(view, "uiGroups", new[]
+                { new UIProgressBarView.FUiGroup { uiGroupName = "main", uiGroupRoot = NewRect("Main", view.transform) } });
+            config.uiProgressBarViewPrefab = view;
+            config.uiLevelProgressBarDefault = NewRect("LevelBar", templates).gameObject.AddComponent<UILevelProgressBar>();
+            config.levelExpCurveConfigsDefault = new[] { new ExpCurveConfig { expBase = 100, expGrowthRate = 0f } };
+            var actionBar = NewRect("ActionBar", templates).gameObject.AddComponent<UIActionProgressBar>();
+            Set(actionBar, "button", actionBar.gameObject.AddComponent<Button>());
+            config.uiActionProgressBarDefault = actionBar;
+            if (withActionList) config.uiAnimActionListPrefab = CreateActionListTemplate(templates);
+
+            var go = new GameObject("FakeManager");
+            go.SetActive(false);
+            var manager = go.AddComponent<AnimSimulatorManager>();
+            Set(manager, "animSimulatorConfig", config);
+            Set(manager, "uiProgressBarViewRoot", NewRect("BarRoot", go.transform));
+            Set(manager, "uiAnimActionListRoot", NewRect("ListRoot", go.transform));
+            go.SetActive(true);
+            manager.StartAnimSimulator(); // 没开始时不自动触发
+            return manager;
+        }
+
+        // 视口高 150、行高 50，焦点线在正中
+        private static UIAnimActionList CreateActionListTemplate(Transform templates)
+        {
+            var cell = NewRect("Cell", templates, 100f, 50f).gameObject.AddComponent<UIAnimActionListBox>();
+            var root = NewRect("ActionList", templates);
             var scroll = NewRect("Scroll", root, 100f, 150f);
             var viewport = NewRect("Viewport", scroll, 100f, 150f);
             var content = NewRect("Content", viewport);
@@ -122,21 +128,21 @@ namespace Ale.AnimSimulatorSystem.Tests
             return actionList;
         }
 
-        private static ActionProgressBarConfig ActionBar(string name, params ActionPlayConfig[] plays)
+        internal static ActionProgressBarConfig ActionBar(string name, params ActionPlayConfig[] plays)
             => new ActionProgressBarConfig { progressName = name, uiGroupName = "main", actionPlayConfigs = plays };
 
-        private static ActionPlayConfig Play(EAnimActionPlayType type, float required = 60f, float consumed = 50f)
+        internal static ActionPlayConfig Play(EAnimActionPlayType type, float required = 60f, float consumed = 50f)
             => new ActionPlayConfig
             {
                 actionPlayerName = "fake", animActionPlayType = type, animActionSelectType = EAnimActionSelectType.Order,
                 progressValueRequired = required, progressValueConsumed = consumed,
             };
 
-        private static AnimAction Action(string animName, EAnimActionOperationType type = EAnimActionOperationType.Click)
+        internal static AnimAction Action(string animName, EAnimActionOperationType type = EAnimActionOperationType.Click)
             => new AnimAction { actionName = animName, animName = animName, actionOperationType = type };
 
         // 条件：进度条的进度值大于等于 value
-        private static ConditionExpression Need(string progressName, float value)
+        internal static ConditionExpression Need(string progressName, float value)
         {
             var progress = new ConditionParam("progress", ConditionParamType.String);
             progress.SetString(progressName);
@@ -146,7 +152,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             return new ConditionExpression { groups = { new ConditionGroup { items = { item } } } };
         }
 
-        private static AnimAction LockedAction(string animName, string progressName, float value)
+        internal static AnimAction LockedAction(string animName, string progressName, float value)
         {
             var action = Action(animName);
             Set(action, "conditions", Need(progressName, value));

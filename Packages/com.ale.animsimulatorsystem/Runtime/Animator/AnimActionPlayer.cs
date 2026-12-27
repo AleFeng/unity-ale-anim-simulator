@@ -716,8 +716,6 @@ namespace Ale.AnimSimulatorSystem
                 _corPlayAnimNormalModeIsLoopOnComplete = StartCoroutine(CorPlayAnimNormalModeIsLoopOnComplete(stopAnimActionDelayTime));
             }
             
-            // 修改 进度条的值。单次播放时，直接设置为 1。
-            ModifyProgressBarsValue(1f);
             return true;
         }
         
@@ -1080,7 +1078,7 @@ namespace Ale.AnimSimulatorSystem
                 animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), _animProgressDampingTarget);
                 SetLinkedAnimsProgress(_animProgressDampingTarget);
                 // 修改 进度条的值。循环模式用环绕增量，直接相减会在绕回起点时多算一整份。
-                ModifyProgressBarsValue(_animProgressIsLoop
+                ModifyProgressBarsValue(_animActionCurrent, _animProgressIsLoop
                     ? _animProgressDampingDeltaLoop
                     : _animProgressDampingTarget - _animProgressDampingStart);
                 CheckProgressTakeEffect(_animProgressDampingTarget);
@@ -1149,11 +1147,11 @@ namespace Ale.AnimSimulatorSystem
                         // 进度绕回起点时，规整后的两个进度相减约为 ±1，会多算一整份。改用这一帧沿环绕路径走过的量。
                         float tDelta = t - tPrev;
                         tPrev = t;
-                        ModifyProgressBarsValue(deltaLoop * tDelta);
+                        ModifyProgressBarsValue(_animActionCurrent, deltaLoop * tDelta);
                     }
                     else
                     {
-                        ModifyProgressBarsValue(progressNew - progressPrev);
+                        ModifyProgressBarsValue(_animActionCurrent, progressNew - progressPrev);
                     }
                     CheckProgressTakeEffect(progressNew);
                 },
@@ -1476,8 +1474,13 @@ namespace Ale.AnimSimulatorSystem
             }
             
             // 触发 动作开始的回调
-            _onActionStartEvent?.Invoke(this);
-            _onActionStartEvent = null; // 清除回调，避免重复调用
+            var onActionStarted = _onActionStartEvent;
+            _onActionStartEvent = null; // 先清除再调用：回调里可能换播另一条，会再走到这里
+            onActionStarted?.Invoke(this);
+            // 点击一次加满。要赶在上面的回调（进度条在那里扣进度、记次数）之后：外部可能在升级时存档，
+            // 先加后扣的话，存下的是经验已到手、代价还没付。回调里动作可能已被停掉，所以认这次的 animAction
+            if (animAction.actionOperationType == EAnimActionOperationType.Click)
+                ModifyProgressBarsValue(animAction, 1f);
 
             OnAnimActionStarted?.Invoke(this, animAction);
             // 点击开播即生效；拖拽、按压要等进度到头，见 CheckProgressTakeEffect
@@ -1801,13 +1804,14 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// 修改 进度条的值
         /// </summary>
+        /// <param name="animAction">按哪条动作的配置修改。</param>
         /// <param name="progressValueModify">进度值的修改差值。</param>
-        private void ModifyProgressBarsValue(float progressValueModify)
+        private void ModifyProgressBarsValue(AnimAction animAction, float progressValueModify)
         {
             // 动作已被停止时 _animActionCurrent 为 null（StopAnimActionImmediate 会清掉它），
             // 而本方法有从协程与回调里调用的路径，两者未必与停止同帧。
-            if (_animActionCurrent == null) return;
-            if (_animActionCurrent.progressBarConfigs == null || _animActionCurrent.progressBarConfigs.Length == 0)
+            if (animAction == null) return;
+            if (animAction.progressBarConfigs == null || animAction.progressBarConfigs.Length == 0)
                 return;
 
             // 进度条由管理器统管，没有管理器则整段无从谈起。在循环外取一次并判空。
@@ -1815,7 +1819,7 @@ namespace Ale.AnimSimulatorSystem
             if (!manager) return;
 
             // 遍历所有 进度条 配置
-            foreach (var progressBarConfig in _animActionCurrent.progressBarConfigs)
+            foreach (var progressBarConfig in animAction.progressBarConfigs)
             {
                 // 计算 本次变化值。变化值可以是负数。
                 float valueModify = progressBarConfig.progressModifyValue * Mathf.Abs(progressValueModify);

@@ -58,6 +58,7 @@
       - [排错速查](#排错速查)
       - [运行期自检片段](#运行期自检片段)
   - [背景预制体](#背景预制体)
+  - [存档](#存档)
   - [UI 显示配置](#ui-显示配置)
     - [三条配置各自控什么](#三条配置各自控什么)
     - [关掉 UI 之后怎么回来](#关掉-ui-之后怎么回来)
@@ -552,6 +553,7 @@ animator.PlaybackRate = 1f;   // 恢复原速
 
 - ⚠️ **没有开始过、或已经结束时，不响应玩家的点击，进度条也不自动触发动作**。角色是自己摆进场景的，也要调用一次 `StartAnimSimulator()`。隐藏期间进度够了的自动触发，重新开始后会补上。
 - 结束时，正在播的动作都会停掉（包括循环动作），并触发各自的完成回调；拖拽到一半的不会留到下次。你自己的代码仍可以在结束后直接调用接口播动作，所以在完成回调里接播下一个动作的，请先看 `IsAnimSimulatorStarted`，结束后它是 `false`。
+- 每个角色换过的衣服会记住：切到别的角色、或结束后再加载它，还穿着原来那件。要在重启游戏后也保留，见 [存档](#存档)。
 - 连续加载多个角色时，只有最后要求的那个会出现，与谁先加载完无关。加载途中结束的，角色不会再冒出来；用 `StopAnimSimulator(false)` 结束的，等再次开始时才出现。
 
 ### ⚠️ 玩家相机（Player Camera）
@@ -1190,6 +1192,65 @@ if (hits.Count > 0)
 背景预制体 需要放置在 系统配置中 [资源文件路径](#资源文件路径) 中指定的背景文件夹路径下，才可以在动画模拟器系统中进行配置与使用。\
 背景预制体 与 角色预制体的 配置方式 其实是相同的，都是把 Spine / Live2D / Unity 动画资源导入到Unity中，制作成预制体，并挂载 AnimActor组件 与对应的动画控制器（SpineAnimator / Live2DAnimator / UnityAnimator）来完成。\
 做出区分是为了方便 分类整理，以及在系统配置中，能够区分背景与角色的文件夹路径，来进行不同的资源管理。
+
+## 存档
+
+`AnimSimulatorManager` 不会自己存档：等级、进度和穿着默认只在本次运行里有效。要让它们重启后还在，就用下面两个方法，存到哪、什么时候存由你决定。
+
+| 调用 | 效果 |
+|---|---|
+| `SaveData()` | 返回一份 `AnimSimulatorSaveData`，可以直接交给 `JsonUtility` 或别的序列化库 |
+| `LoadData(数据)` | 整份读回，替换现在的状态，同一帧刷新动作的解锁条件 |
+
+把下面的脚本挂到场景里任意物体上，就会在退出时存进文件、下次进来时读回：
+
+```csharp
+using System.IO;
+using Ale.AnimSimulatorSystem;
+using UnityEngine;
+
+public class AnimSimulatorSaveExample : MonoBehaviour
+{
+    private static string FilePath => Path.Combine(Application.persistentDataPath, "AnimSimulator.json");
+
+    // 放在 Start：管理器在 Awake 里初始化，更早的话它还没准备好
+    private void Start()
+    {
+        if (!File.Exists(FilePath)) return;
+        var data = JsonUtility.FromJson<AnimSimulatorSaveData>(File.ReadAllText(FilePath));
+        AnimSimulatorManager.Instance.LoadData(data);
+    }
+
+    // 不要放在 OnDestroy：那时角色可能已经销毁，穿着会存不全
+    private void OnApplicationQuit()
+    {
+        File.WriteAllText(FilePath, JsonUtility.ToJson(AnimSimulatorManager.Instance.SaveData()));
+    }
+}
+```
+
+存下的内容：
+
+- 每条等级进度条的等级与经验，每条动作进度条的进度，以及它的 Action Play Configs 里每一条已经播放的次数（只有配了 Action Play Count 的才用得上）。
+- 每个出现过的角色，各皮肤组选中的皮肤。只管经管理器加载的角色；自己摆进场景的，用它身上 `AnimActor` 的 `SaveData` / `LoadData`。
+
+读回时：
+
+- 角色已经在场的立刻换装；还没加载的，等它出现的那一刻就穿着存档里的皮肤。
+- 是整份替换，不是合并：存档里没有的进度条归零，没有的角色换回默认穿着。所以可以直接用来切换存档位。
+- 不触发 `UILevelProgressBar.OnLevelNumberChanged`，在这个事件里发升级奖励的不会重复发。
+- 进度已经够自动触发门槛的，照常触发。
+- 传入 `null` 或空的存档，警告一条，现有状态不变。
+
+更新游戏时，已经发出去的存档靠名称对应，请留意：
+
+- ⚠️ 进度条的 Progress Name、角色预制体名、Skin Group Name、皮肤名**改了名就对不上**，按删掉处理。角色预制体换文件夹没有关系，但不同角色的预制体不能同名。
+- ⚠️ 已播放的次数按 Action Play Configs 的先后对应，**新的请加在末尾**。
+- 删掉的进度条与皮肤会跳过。等级超过现在上限的收到上限，经验超过升级所需的照常升级。
+
+什么时候存：退出时、动作完成时、切换界面时都可以。在升级事件（`OnLevelNumberChanged`）里存也行，等级、经验、扣掉的进度与已播放次数是对得上的。一个动作同时给好几条进度条加进度时，在事件里存只含已经加上的那几条；要存全，就等到下一帧再存。
+
+没有存下的：正在播的动作、动作列表选中了哪一条、随机动作的次数上限（Random Type Play Limit）与顺序播放轮到了哪一条（都是每次加载角色重新开始），以及不同皮肤组之间穿上的先后——读回后按皮肤组的顺序叠加，只有不同组的皮肤占同一个部位时才看得出来。界面的显示设置自己存在 `PlayerPrefs` 里，见下一节。
 
 ## UI 显示配置
 

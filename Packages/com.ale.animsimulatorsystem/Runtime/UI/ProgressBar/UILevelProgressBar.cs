@@ -79,9 +79,28 @@ namespace Ale.AnimSimulatorSystem
                 // 刷新 等级数字UI显示
                 if (txtLevelNumber != null)
                     txtLevelNumber.text = _levelNumber.ToString();
-                // 触发 等级数字 变更 事件
-                OnLevelNumberChanged?.Invoke(this, _levelNumber);
+                // 触发 等级数字 变更 事件。读档不算升级：外部可能在这个事件里发奖励，会重复发
+                if (!_isLoadingSave) OnLevelNumberChanged?.Invoke(this, _levelNumber);
             }
+        }
+
+        // 是否 正在读档
+        private bool _isLoadingSave;
+
+        // 最大等级：达到后视为满级，不再升级
+        private int LevelMax => _levelProgressBarConfig?.levelMax ?? int.MaxValue;
+
+        /// <summary>读档。等级与经验都按现在的配置收进范围，经验够升级的照常升级。</summary>
+        internal void LoadProgress(AnimSimulatorManager manager, int levelNumber, float expCurrent)
+        {
+            _isLoadingSave = true;
+            try
+            {
+                SetLevelNumber(Mathf.Clamp(levelNumber, 0, LevelMax));
+                InitProgressValue(ClampProgressValue(expCurrent), manager.GetExpRequireForLevel(_levelProgressBarConfig, _levelNumber));
+                OnProgressValueModified(ProgressValueCurrent, ProgressValueMax);
+            }
+            finally { _isLoadingSave = false; }
         }
         
         /// <summary>经验以 0 为下限：减到 0 为止，不欠账，也不降级。</summary>
@@ -108,9 +127,7 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
-            // 最大等级：达到后视为满级，不再升级
-            int levelMax = _levelProgressBarConfig != null ? _levelProgressBarConfig.levelMax : int.MaxValue;
-
+            int levelMax = LevelMax;
             int levelNumberNew = _levelNumber;
             while (expCurrent >= expRequire - ProgressEpsilon)
             {
@@ -135,10 +152,10 @@ namespace Ale.AnimSimulatorSystem
                 // 获取新的升级所需经验值（按升级后的等级计算）
                 expRequire = manager.GetExpRequireForLevel(_levelProgressBarConfig, levelNumberNew);
             }
+            // 设置 当前经验值 与 最大经验值。要赶在等级变更事件之前：外部在事件里存档时，等级与经验得对得上
+            InitProgressValue(expCurrent, expRequire);
             // 更新 等级数
             SetLevelNumber(levelNumberNew);
-            // 设置 当前经验值 与 最大经验值
-            InitProgressValue(expCurrent, expRequire);
         }
     }
 }

@@ -185,6 +185,15 @@ namespace Ale.AnimSimulatorSystem
             }
         }
         
+        /// <summary>换回默认的穿着。</summary>
+        internal void ResetSkin()
+        {
+            foreach (var pair in _skinGroupToSelectedSkinListMap)
+                foreach (var animActorSkin in pair.Value.ToArray())
+                    RemoveSkin(pair.Key, animActorSkin, false, true);
+            InitSkin();
+        }
+
         /// <summary>
         /// 检查 皮肤是否已选择
         /// </summary>
