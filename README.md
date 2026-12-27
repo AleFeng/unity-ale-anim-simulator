@@ -313,7 +313,6 @@ Packages/com.ale.animsimulatorsystem/     ← 包根
 ```
 
 ## 📋 待办事项
-- 动作列表的 `focusOffsetCurve` 目前填的是像素估算值，需在编辑器内目视微调。
 - README 的英文 / 日文版本。
 
 ## 📄 许可

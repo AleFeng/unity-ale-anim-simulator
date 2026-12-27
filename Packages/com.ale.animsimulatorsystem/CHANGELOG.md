@@ -34,6 +34,7 @@
 
 - `PlayAnimActionByType` 与 `PlayAnimActionPlayerByType` 末尾新增可选参数 `canPlaySelected`：`Select` 类型在玩家挑中动作的那一刻用它再问一次能不能播。原来的调用不用改。
 - README「系统配置」一节的截图重新截取，创建配置的菜单路径与现在一致。
+- **演示的动作列表弧线重新调过**：`UIAnimActionList` 预制体上的 `Focus Offset Curve` 从估算值换成圆弧，视口上下边缘向右错开 60 像素（原来 30）。紧挨焦点的两条位置几乎没变，差别主要在最上、最下两条。已经复制到工程里的旧样例不会自动变，想要一样的效果照这条曲线改。
 
 ### 兼容
 
