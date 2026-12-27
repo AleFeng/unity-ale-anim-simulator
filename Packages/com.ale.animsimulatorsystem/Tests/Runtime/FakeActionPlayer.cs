@@ -3,11 +3,11 @@ using UnityEngine;
 
 namespace Ale.AnimSimulatorSystem.Tests
 {
-    /// <summary>在假角色上搭一个动作播放器。场景里没有管理器，只会多一条注册失败的警告。</summary>
+    /// <summary>在角色（一般是假角色）上搭一个动作播放器。场景里没有管理器，只会多一条注册失败的警告。</summary>
     public static class FakeActionPlayer
     {
         /// <summary>两次起播的最小间隔与停止延迟都设为 0，免得测试干等。</summary>
-        public static AnimActionPlayer Create(FakeAnimator animator, params AnimAction[] actions)
+        public static AnimActionPlayer Create(AnimatorBase animator, params AnimAction[] actions)
         {
             var go = new GameObject("FakeActionPlayer");
             go.SetActive(false);

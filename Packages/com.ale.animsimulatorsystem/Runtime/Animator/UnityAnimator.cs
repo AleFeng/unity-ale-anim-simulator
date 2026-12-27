@@ -15,7 +15,7 @@ namespace Ale.AnimSimulatorSystem
     /// <see cref="AnimatorBase"/>，本类只负责把这些动作落到 Unity 的动画系统上。
     ///
     /// <para><b>不需要 AnimatorController。</b>本类在运行时自建一张
-    /// <c>PlayableGraph</c>（<c>AnimationLayerMixerPlayable</c> + 每轨道一个 <c>AnimationClipPlayable</c>），
+    /// <c>PlayableGraph</c>（<c>AnimationLayerMixerPlayable</c> + 每轨道一个子混合器 + 其中的 <c>AnimationClipPlayable</c>），
     /// 经 <c>AnimationPlayableOutput</c> 输出到 <see cref="unityAnimator"/>。角色只需要一个
     /// <c>Animator</c> 组件作为输出目标，控制器栏留空即可——状态机在本系统这一层，
     /// 再叠一层 AnimatorController 的状态机只会两边打架，见 <see cref="NormalizeAnimator"/>。</para>
@@ -44,6 +44,10 @@ namespace Ale.AnimSimulatorSystem
         private const float  AlphaVisibleThreshold = 0.001f;
         // 非循环播放时游标的上界留一点余量：正好等于时长会让 playable 翻 IsDone
         private const double CursorEndEpsilon = 1e-4;
+        // 权重低到这个程度就当作看不见，直接释放
+        private const float  WeightEpsilon = 0.001f;
+        // 过渡最多占新动画时长的比例，与 Spine 侧一致
+        private const float  FadeMaxRatioOfClip = 0.3f;
 
         [Header("Unity 动画设置")]
         [Tooltip("Animator 组件：本系统以它作为「渲染器」，也是 Playables 图的输出目标。\n" +
@@ -56,6 +60,11 @@ namespace Ale.AnimSimulatorSystem
         [Tooltip("动画名 → 动画剪辑。Unity 没有按名查找剪辑的 API，故需在此显式登记。\n" +
                  "留空的动画名会用剪辑自身的资产名兜底。")]
         [SerializeField] private FUnityAnimClip[] unityAnimClips;
+
+        [Header("Unity 过渡")]
+        [Tooltip("切换、停止、恢复动画时的过渡时长（秒），填 0 就是立刻切换。\n" +
+                 "实际过渡不超过新动画时长的 30%，免得短动画一直在过渡。")]
+        [SerializeField, Min(0f)] private float unityFadeDuration = 0.2f;
 
         [Header("Unity 透明度")]
         [Tooltip("透明度落点。Auto 依次探测 CanvasGroup → SpriteRenderer → Renderer 材质色。")]
@@ -85,6 +94,10 @@ namespace Ale.AnimSimulatorSystem
 
         private void OnValidate()
         {
+            // 运行时查不出剪辑里有哪些曲线，在编辑器里先记下来
+            for (int i = 0; unityAnimClips != null && i < unityAnimClips.Length; i++)
+                unityAnimClips[i].hasSwitchCurve = EditorHasSwitchCurve(unityAnimClips[i].clip);
+
             if (unitySkins == null) return;
 
             // 同一个渲染器槽位既被材质替换、又被贴图替换（两者可能来自<b>不同的皮肤</b>）：
@@ -119,6 +132,18 @@ namespace Ale.AnimSimulatorSystem
                 }
             }
         }
+
+        // 勾选项混合时只要不是 0 就算开
+        private static readonly string[] SwitchCurveProperties = { "m_IsActive", "m_Enabled", "m_FlipX", "m_FlipY" };
+
+        private static bool EditorHasSwitchCurve(AnimationClip clip)
+        {
+            if (!clip) return false;
+            if (UnityEditor.AnimationUtility.GetObjectReferenceCurveBindings(clip).Length > 0) return true;
+            foreach (var binding in UnityEditor.AnimationUtility.GetCurveBindings(clip))
+                if (Array.IndexOf(SwitchCurveProperties, binding.propertyName) >= 0) return true;
+            return false;
+        }
 #endif
 
         #region 后端契约实现-基础
@@ -148,6 +173,8 @@ namespace Ale.AnimSimulatorSystem
 
         // 动画名 → 剪辑。首次用到时由 unityAnimClips 建表。
         private readonly Dictionary<string, AnimationClip> _clipByName = new Dictionary<string, AnimationClip>();
+        // 其中带换图、开关曲线的，见 FUnityAnimClip.hasSwitchCurve
+        private readonly HashSet<AnimationClip> _switchCurveClips = new HashSet<AnimationClip>();
         private bool _clipTableBuilt;
 
         private void BuildClipTable()
@@ -159,6 +186,7 @@ namespace Ale.AnimSimulatorSystem
             foreach (var item in unityAnimClips)
             {
                 if (!item.clip) continue;
+                if (item.hasSwitchCurve) _switchCurveClips.Add(item.clip);
                 // 动画名留空时用剪辑自身的资产名兜底，省去手填
                 string key = string.IsNullOrEmpty(item.animName) ? item.clip.name : item.animName;
                 if (_clipByName.ContainsKey(key))
@@ -346,25 +374,44 @@ namespace Ale.AnimSimulatorSystem
 
         #region 后端契约实现-播放
 
-        // 某条轨道当前的播放状态
-        private struct FUnityTrackPlay
+        // 一条剪辑的播放状态
+        private struct FUnityClipPlay
         {
-            public Animator              animator;      // 该轨道播在哪个 Animator 上
-            public int                   mixerInput;    // ToMixerInput(trackIndex)
-            public AnimationClipPlayable clipPlayable;
-            public AnimationClip         clip;
-            public float                 length;        // clip.length 缓存，<= 0 视为无效
-            public double                cursor;        // 手动时间游标（秒）
-            public float                 speed;         // Mathf.Abs(animData.speed)
-            public int                   dir;           // +1 正向 / -1 反向
+            public AnimationClipPlayable playable;
+            public int                   port;       // 接在子混合器的哪个输入上
+            public float                 length;     // clip.length 缓存，<= 0 视为无效
+            public double                cursor;     // 手动时间游标（秒）
+            public float                 speed;      // Mathf.Abs(animData.speed)
+            public int                   dir;        // +1 正向 / -1 反向
             public bool                  isLoop;
-            public float                 weight;        // animData.BlendWeight
-            public int                   progressWriteFrame; // 见 SetAnimProgressOnRenderer
+            public float                 weightFrom; // 本次过渡开始时的权重
         }
 
-        private readonly Dictionary<int, FUnityTrackPlay> _trackPlay = new Dictionary<int, FUnityTrackPlay>();
-        // 遍历 _trackPlay 时的键暂存表。字典的值是结构体，改完要写回，不能在枚举器上边遍历边写。
-        // 提为字段，免得每帧新分配一个 List。
+        // 一条轨道的播放状态：新旧剪辑在子混合器里过渡，整条轨道的进出由层权重过渡
+        private sealed class UnityTrackPlay
+        {
+            public Animator                    animator;   // 该轨道播在哪个 Animator 上
+            public int                         mixerInput; // ToMixerInput(trackIndex)
+            public AnimationLayerMixerPlayable layerMixer;
+            public AnimationMixerPlayable      blender;    // 接在层混合器 mixerInput 上的子混合器
+            public readonly List<FUnityClipPlay> clips = new List<FUnityClipPlay>(); // 末尾是当前这条，前面的都在淡出
+            public float layerWeight, layerWeightFrom, layerWeightTo;
+            public float fadeTime, fadeDuration;
+            public bool  hasSwitchCurve;                   // 当前这条带换图、开关曲线，换进换出都不能过渡，见 ResolveFadeDuration
+            public int   cutFrame = -1;                    // 因开关曲线或首次起播而硬切的那一帧
+            public int   progressWriteFrame;               // 见 SetAnimProgressOnRenderer
+
+            // 硬切的那一帧里又换：刚切上来的那条还没显示过，不能从它过渡
+            public bool MustCut => hasSwitchCurve || cutFrame == Time.frameCount;
+            public float FadeRatio => fadeTime < fadeDuration ? fadeTime / fadeDuration : 1f;
+        }
+
+        private readonly Dictionary<int, UnityTrackPlay> _trackPlay = new Dictionary<int, UnityTrackPlay>();
+        // 已经停下、正在淡出的。不留在 _trackPlay 里：对外它已经不占轨道，读写进度都应当落空
+        private readonly List<UnityTrackPlay> _fadingOut = new List<UnityTrackPlay>();
+        // 各 Animator 从初始姿势起播的那一帧。这一帧里起播的都直接就位，否则角色一出现先露出初始姿势
+        private readonly Dictionary<Animator, int> _firstPlayFrame = new Dictionary<Animator, int>();
+        // 遍历 _trackPlay 并删除其中的项时，先把键存到这里。提为字段，免得每次新分配一个 List。
         private readonly List<int> _trackKeyScratch = new List<int>();
 
         /// <inheritdoc/>
@@ -399,42 +446,52 @@ namespace Ale.AnimSimulatorSystem
             if (mixerInput < 0) return false;
             EnsureInputCount(entry, mixerInput);
 
-            _trackPlay.TryGetValue(trackIndex, out var play);
-
-            // 同一槽位重播同一条剪辑时复用 playable，不销毁重建——重建要走一次原生分配 + 连线，
-            // 而「循环 + 随机间隔」这类播法会反复起播同一条。
-            bool reuse = play.clipPlayable.IsValid()
-                         && play.clip == clip
-                         && play.animator == animator
-                         && play.mixerInput == mixerInput;
-            if (!reuse)
+            if (_trackPlay.TryGetValue(trackIndex, out var play) && play.animator != animator)
             {
-                ReleaseSlot(ref play);
-
-                var clipPlayable = AnimationClipPlayable.Create(entry.graph, clip);
-                // 默认为 true，在人形骨架上会重解算双脚、改变采样出来的姿势
-                clipPlayable.SetApplyFootIK(false);
-                // 时间一律由本类驱动，见类注释
-                clipPlayable.SetSpeed(0d);
-                entry.graph.Connect(clipPlayable, 0, entry.mixer, mixerInput);
-
-                play.clipPlayable = clipPlayable;
-                play.clip         = clip;
+                FadeOutTrack(play);
+                play = null;
             }
+            else if (play != null && !IsConnected(play))
+            {
+                ReleaseTrackPlay(play);
+                play = null;
+            }
+            if (play == null) play = TakeFadingOut(animator, mixerInput) ?? CreateTrackPlay(entry, animator, mixerInput);
 
-            play.animator           = animator;
-            play.mixerInput         = mixerInput;
-            play.length             = clip.length;
-            play.isLoop             = isLoop;
-            play.dir                = isReverse ? -1 : 1;
-            play.speed              = speed;
-            play.weight             = Mathf.Clamp01(weight);
-            // 反向从末尾起、正向从头起，与 Spine / Live2D 两侧的语义一致
-            play.cursor             = isReverse ? ClampCursor(clip.length, clip.length) : 0d;
+            if (!_firstPlayFrame.TryGetValue(animator, out int firstPlayFrame))
+                _firstPlayFrame[animator] = firstPlayFrame = Time.frameCount;
+            bool hasSwitchCurve = _switchCurveClips.Contains(clip);
+            bool isCut = firstPlayFrame == Time.frameCount || hasSwitchCurve || play.MustCut;
+            play.hasSwitchCurve = hasSwitchCurve;
+            if (isCut) play.cutFrame = Time.frameCount;
+
+            // 上限按实际播多久算：加速播放的动作更短
+            float playTime = speed > 0f ? clip.length / speed : clip.length;
+            BeginFade(play, Mathf.Clamp01(weight), isCut ? 0f : ResolveFadeDuration(animator, playTime));
+            // 整条轨道还看不见（刚接上，或同一帧里连着起播），没有可过渡的旧姿势
+            if (play.layerWeight <= WeightEpsilon) ReleaseClips(play, play.clips.Count);
+
+            var clipPlay = new FUnityClipPlay
+            {
+                playable = AnimationClipPlayable.Create(entry.graph, clip),
+                port     = FindFreePort(play),
+                length   = clip.length,
+                // 反向从末尾起、正向从头起，与 Spine / Live2D 两侧的语义一致
+                cursor   = isReverse ? ClampCursor(clip.length, clip.length) : 0d,
+                speed    = speed,
+                dir      = isReverse ? -1 : 1,
+                isLoop   = isLoop,
+            };
+            // 默认为 true，在人形骨架上会重解算双脚、改变采样出来的姿势
+            clipPlay.playable.SetApplyFootIK(false);
+            // 时间一律由本类驱动，见类注释
+            clipPlay.playable.SetSpeed(0d);
+            ApplyCursor(clipPlay.playable, clipPlay.cursor);
+            entry.graph.Connect(clipPlay.playable, 0, play.blender, clipPlay.port);
+
+            play.clips.Add(clipPlay);
             play.progressWriteFrame = -1;
-
-            entry.mixer.SetInputWeight(mixerInput, play.weight);
-            ApplyCursor(play.clipPlayable, play.cursor);
+            ApplyFade(play);
 
             _trackPlay[trackIndex] = play;
             return true;
@@ -452,42 +509,21 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
-            var animator = play.animator ? play.animator : AsAnimator(rendererParam);
-            ReleaseSlot(ref play);
-            _trackPlay.Remove(trackIndex);
-
-            if (resumeAnimData == null) return;
-
-            var clip = FindClip(resumeAnimData.ResolveAnimName());
-            if (!clip || !animator) return;
-
-            // 恢复的是一条新的播放：混合权重是<b>槽位</b>上的持久设置，不会自己继承，
-            // 须按被恢复那条自己的配置重设（Spine 侧对 TrackEntry 有完全相同的处理）。
-            // 由玩家驱动进度的不循环，否则停在末尾时会绕回开头。
-            PlayClipOnTrack(animator, trackIndex, clip,
-                !resumeAnimData.isProgressDriven, resumeAnimData.isReverse,
-                Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)), resumeAnimData.BlendWeight);
-        }
-
-        /// <summary>释放一个槽位：权重归零 → 断开连接 → 销毁 playable。</summary>
-        /// <remarks>
-        /// <c>DestroyPlayable</c> 不能省：图的寿命与角色一样长，每次起播漏一个原生节点就是持续泄漏。
-        /// </remarks>
-        private void ReleaseSlot(ref FUnityTrackPlay play)
-        {
-            if (play.animator && _graphs.TryGetValue(play.animator, out var entry) && entry.graph.IsValid())
+            if (resumeAnimData != null)
             {
-                if (play.mixerInput >= 0 && play.mixerInput < entry.mixer.GetInputCount())
-                {
-                    entry.mixer.SetInputWeight(play.mixerInput, 0f);
-                    entry.mixer.DisconnectInput(play.mixerInput);
-                }
-                if (play.clipPlayable.IsValid()) entry.graph.DestroyPlayable(play.clipPlayable);
+                var animator = play.animator ? play.animator : AsAnimator(rendererParam);
+                var clip = FindClip(resumeAnimData.ResolveAnimName());
+                // 恢复的是一条新的播放：混合权重是<b>槽位</b>上的持久设置，不会自己继承，
+                // 须按被恢复那条自己的配置重设（Spine 侧对 TrackEntry 有完全相同的处理）。
+                // 由玩家驱动进度的不循环，否则停在末尾时会绕回开头。
+                if (clip && animator && PlayClipOnTrack(animator, trackIndex, clip,
+                        !resumeAnimData.isProgressDriven, resumeAnimData.isReverse,
+                        Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)), resumeAnimData.BlendWeight))
+                    return;
             }
 
-            play.clipPlayable = default;
-            play.clip         = null;
-            play.length       = 0f;
+            _trackPlay.Remove(trackIndex);
+            FadeOutTrack(play);
         }
 
         /// <inheritdoc/>
@@ -507,11 +543,18 @@ namespace Ale.AnimSimulatorSystem
 
             foreach (int trackIndex in _trackKeyScratch)
             {
-                var play = _trackPlay[trackIndex];
-                ReleaseSlot(ref play);
+                ReleaseTrackPlay(_trackPlay[trackIndex]);
                 _trackPlay.Remove(trackIndex);
             }
             _trackKeyScratch.Clear();
+
+            for (int i = _fadingOut.Count - 1; i >= 0; i--)
+            {
+                if (_fadingOut[i].animator != animator) continue;
+                ReleaseTrackPlay(_fadingOut[i]);
+                _fadingOut.RemoveAt(i);
+            }
+            _firstPlayFrame.Remove(animator);
 
             // 求值一次，让复位在当帧就可见，而不是等到下一次 PreLateUpdate
             if (_graphs.TryGetValue(animator, out var entry) && entry.graph.IsValid())
@@ -527,10 +570,165 @@ namespace Ale.AnimSimulatorSystem
 
         #endregion
 
+        #region 过渡
+
+        /// <summary>
+        /// 本次过渡多长（秒，按原速计）。<paramref name="playTime"/> 是新动画播一遍要多久；
+        /// 停止时没有新动画、单帧姿势时长为 0，都没有可比的时长，用满配置的时长。
+        ///
+        /// <para>带换图、开关曲线的剪辑由调用方直接硬切，不走这里。实测它们混合时会出错：
+        /// 层权重在 (0, 0.5] 之间时，换图显示的是<b>初始图</b>，既不是上层也不是下层的；
+        /// 开关物体或组件的曲线只要不是 0 就算开，过渡中新旧两个部件会同时显示。</para>
+        /// </summary>
+        private float ResolveFadeDuration(Animator animator, float playTime)
+        {
+            // 看不见时不用过渡；时间停住时过渡走不动，新动画会一直不出来
+            if (!animator.isActiveAndEnabled || Time.timeScale <= 0f) return 0f;
+            if (ResolveAlphaTarget(animator).mode != EUnityAlphaMode.None
+                && GetRendererAlpha(animator) <= AlphaVisibleThreshold) return 0f;
+
+            return playTime > 0f ? Mathf.Min(unityFadeDuration, playTime * FadeMaxRatioOfClip) : unityFadeDuration;
+        }
+
+        /// <summary>以此刻的权重为起点开始一次过渡。原来的剪辑一起按比例淡出，所以过渡途中再换也不会跳。</summary>
+        private static void BeginFade(UnityTrackPlay play, float layerWeightTo, float duration)
+        {
+            float fadeOut = 1f - play.FadeRatio;
+            float rest = 1f;
+            for (int i = 0; i < play.clips.Count; i++)
+            {
+                var clipPlay = play.clips[i];
+                clipPlay.weightFrom = i < play.clips.Count - 1 ? clipPlay.weightFrom * fadeOut : rest;
+                rest -= clipPlay.weightFrom;
+                play.clips[i] = clipPlay;
+            }
+            // 已经看不见的就地释放：过渡一再被打断时，等不到「过渡完」那一刻
+            for (int i = play.clips.Count - 1; i >= 0; i--)
+                if (play.clips[i].weightFrom <= WeightEpsilon) ReleaseClip(play, i);
+
+            play.layerWeightFrom = play.layerWeight;
+            play.layerWeightTo   = layerWeightTo;
+            play.fadeTime        = 0f;
+            play.fadeDuration    = duration;
+        }
+
+        /// <summary>把过渡的当前进度写成权重，走完时释放旧剪辑。</summary>
+        private static void ApplyFade(UnityTrackPlay play)
+        {
+            float ratio = play.FadeRatio;
+            if (ratio >= 1f) ReleaseClips(play, play.clips.Count - 1);
+
+            // 子混合器的权重之和始终是 1，否则会混进初始姿势
+            float rest = 1f;
+            int last = play.clips.Count - 1;
+            for (int i = 0; i < last; i++)
+            {
+                float weight = play.clips[i].weightFrom * (1f - ratio);
+                play.blender.SetInputWeight(play.clips[i].port, weight);
+                rest -= weight;
+            }
+            play.blender.SetInputWeight(play.clips[last].port, rest);
+
+            play.layerWeight = Mathf.Lerp(play.layerWeightFrom, play.layerWeightTo, ratio);
+            play.layerMixer.SetInputWeight(play.mixerInput, play.layerWeight);
+        }
+
+        /// <summary>停下一条轨道：用层权重淡出，露出下层；不需要过渡的当场释放。调用方负责把它移出 <see cref="_trackPlay"/>。</summary>
+        private void FadeOutTrack(UnityTrackPlay play)
+        {
+            float duration = play.animator ? ResolveFadeDuration(play.animator, 0f) : 0f;
+            if (duration <= 0f || play.layerWeight <= WeightEpsilon || !IsConnected(play))
+            {
+                ReleaseTrackPlay(play);
+                return;
+            }
+
+            // 不能过渡的原样留到下一次 Update 再释放：同一帧里接着起播的要从它硬切过去，
+            // 当场释放的话，新动画会先掉到下层的姿势再淡入
+            if (!play.MustCut)
+            {
+                BeginFade(play, 0f, duration);
+                ApplyFade(play);
+            }
+            _fadingOut.Add(play);
+        }
+
+        // 同一个槽位还在淡出时又起播：接着用它，从此刻的姿势过渡过去
+        private UnityTrackPlay TakeFadingOut(Animator animator, int mixerInput)
+        {
+            for (int i = 0; i < _fadingOut.Count; i++)
+            {
+                var play = _fadingOut[i];
+                if (play.animator != animator || play.mixerInput != mixerInput) continue;
+                _fadingOut.RemoveAt(i);
+                return play;
+            }
+            return null;
+        }
+
+        private static UnityTrackPlay CreateTrackPlay(FUnityGraph entry, Animator animator, int mixerInput)
+        {
+            var play = new UnityTrackPlay
+            {
+                animator   = animator,
+                mixerInput = mixerInput,
+                layerMixer = entry.mixer,
+                blender    = AnimationMixerPlayable.Create(entry.graph, 1),
+            };
+            entry.graph.Connect(play.blender, 0, entry.mixer, mixerInput);
+            return play;
+        }
+
+        // 枚举外的轨道号可能撞到同一个输入上，后起播的会把先前的顶掉
+        private static bool IsConnected(UnityTrackPlay play)
+            => play.layerMixer.GetInput(play.mixerInput).Equals(play.blender);
+
+        private static int FindFreePort(UnityTrackPlay play)
+        {
+            int count = play.blender.GetInputCount();
+            for (int port = 0; port < count; port++)
+                if (!play.blender.GetInput(port).IsValid()) return port;
+            play.blender.SetInputCount(count + 1);
+            return count;
+        }
+
+        // 释放最旧的 count 条剪辑
+        private static void ReleaseClips(UnityTrackPlay play, int count)
+        {
+            for (int i = count - 1; i >= 0; i--) ReleaseClip(play, i);
+        }
+
+        /// <remarks>
+        /// <c>Destroy</c> 不能省：图的寿命与角色一样长，每次起播漏一个原生节点就是持续泄漏。
+        /// </remarks>
+        private static void ReleaseClip(UnityTrackPlay play, int index)
+        {
+            var clipPlay = play.clips[index];
+            play.blender.SetInputWeight(clipPlay.port, 0f);
+            play.blender.DisconnectInput(clipPlay.port);
+            clipPlay.playable.Destroy();
+            play.clips.RemoveAt(index);
+        }
+
+        /// <summary>释放整条轨道：层权重归零 → 断开连接 → 连同子混合器与其中的剪辑一起销毁。</summary>
+        private static void ReleaseTrackPlay(UnityTrackPlay play)
+        {
+            if (!play.blender.IsValid()) return;
+            if (IsConnected(play))
+            {
+                play.layerMixer.SetInputWeight(play.mixerInput, 0f);
+                play.layerMixer.DisconnectInput(play.mixerInput);
+            }
+            play.blender.GetGraph().DestroySubgraph(play.blender);
+            play.clips.Clear();
+        }
+
+        #endregion
+
         #region 时间游标
 
         /// <summary>
-        /// 逐帧推进各轨道的时间游标。
+        /// 逐帧推进各轨道的时间游标与过渡。
         ///
         /// <para><b>为什么是 <c>Update</c> 而不是 <c>LateUpdate</c></b>：帧内顺序是
         /// <c>Update</c> → <c>PreLateUpdate.DirectorUpdateAnimation*</c>（图在这里求值）→ <c>LateUpdate</c>。
@@ -538,38 +736,47 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         private void Update()
         {
-            if (_trackPlay.Count == 0) return;
-
-            _trackKeyScratch.Clear();
-            foreach (var kv in _trackPlay) _trackKeyScratch.Add(kv.Key);
+            if (_trackPlay.Count == 0 && _fadingOut.Count == 0) return;
 
             float deltaTime = Time.deltaTime * PlaybackRate;
             int frame = Time.frameCount;
 
-            foreach (int trackIndex in _trackKeyScratch)
+            foreach (var play in _trackPlay.Values) AdvanceTrack(play, deltaTime, frame);
+
+            for (int i = _fadingOut.Count - 1; i >= 0; i--)
             {
-                if (!_trackPlay.TryGetValue(trackIndex, out var play)) continue;
-                if (!AdvanceCursor(ref play, deltaTime, frame)) continue;
-                _trackPlay[trackIndex] = play;
+                var play = _fadingOut[i];
+                AdvanceTrack(play, deltaTime, frame);
+                if (play.animator && play.FadeRatio < 1f) continue;
+                ReleaseTrackPlay(play);
+                _fadingOut.RemoveAt(i);
             }
-            _trackKeyScratch.Clear();
         }
 
-        /// <returns>游标是否发生了变化（需要写回字典）。</returns>
-        private static bool AdvanceCursor(ref FUnityTrackPlay play, float deltaTime, int frame)
+        private static void AdvanceTrack(UnityTrackPlay play, float deltaTime, int frame)
         {
-            if (!play.clipPlayable.IsValid()) return false;
-            // 物体被禁用时图根本不求值，硬推游标会让淡入时的姿势凭空跳一段
-            if (!play.animator || !play.animator.isActiveAndEnabled) return false;
-            // 本帧已被外部写过进度，让位给它，见 SetAnimProgressOnRenderer
-            if (play.progressWriteFrame == frame) return false;
-            // 速度 0 = 定格在当前帧（基类的 WarnIfSpeedZero 已就此告警过）
-            if (play.speed <= 0f || play.length <= 0f) return false;
+            if (!play.blender.IsValid()) return;
+            // 物体被禁用时图根本不求值，硬推游标会让淡入时的姿势凭空跳一段；过渡同理
+            if (!play.animator || !play.animator.isActiveAndEnabled) return;
 
-            double cursor = play.cursor + deltaTime * play.speed * play.dir;
-            play.cursor = play.isLoop ? WrapCursor(cursor, play.length) : ClampCursor(cursor, play.length);
-            ApplyCursor(play.clipPlayable, play.cursor);
-            return true;
+            for (int i = 0; i < play.clips.Count; i++)
+            {
+                // 本帧已被外部写过进度，让位给它，见 SetAnimProgressOnRenderer
+                if (i == play.clips.Count - 1 && play.progressWriteFrame == frame) continue;
+
+                var clipPlay = play.clips[i];
+                // 速度 0 = 定格在当前帧（基类的 WarnIfSpeedZero 已就此告警过）
+                if (clipPlay.speed <= 0f || clipPlay.length <= 0f) continue;
+
+                double cursor = clipPlay.cursor + deltaTime * clipPlay.speed * clipPlay.dir;
+                clipPlay.cursor = clipPlay.isLoop ? WrapCursor(cursor, clipPlay.length) : ClampCursor(cursor, clipPlay.length);
+                ApplyCursor(clipPlay.playable, clipPlay.cursor);
+                play.clips[i] = clipPlay;
+            }
+
+            if (play.fadeTime >= play.fadeDuration) return;
+            play.fadeTime += deltaTime;
+            ApplyFade(play);
         }
 
         // 循环回绕。反向播放时游标会走成负数，取模后要补回一个周期。
@@ -609,8 +816,9 @@ namespace Ale.AnimSimulatorSystem
         /// <inheritdoc/>
         protected override float GetAnimProgressOnRenderer(Component rendererParam, int trackIndex)
         {
-            if (!_trackPlay.TryGetValue(trackIndex, out var play) || play.length <= 0f) return 0f;
-            return Mathf.Clamp01((float)(play.cursor / play.length));
+            if (!_trackPlay.TryGetValue(trackIndex, out var play)) return 0f;
+            var clipPlay = play.clips[play.clips.Count - 1];
+            return clipPlay.length > 0f ? Mathf.Clamp01((float)(clipPlay.cursor / clipPlay.length)) : 0f;
         }
 
         /// <inheritdoc/>
@@ -624,13 +832,14 @@ namespace Ale.AnimSimulatorSystem
         protected override bool SetAnimProgressOnRenderer(Component rendererParam, int trackIndex, float progress)
         {
             if (!_trackPlay.TryGetValue(trackIndex, out var play)) return false;
-            if (play.length <= 0f || !play.clipPlayable.IsValid()) return false;
+            var clipPlay = play.clips[play.clips.Count - 1];
+            if (clipPlay.length <= 0f || !clipPlay.playable.IsValid()) return false;
 
-            play.cursor             = ClampCursor(play.length * Mathf.Clamp01(progress), play.length);
+            clipPlay.cursor = ClampCursor(clipPlay.length * Mathf.Clamp01(progress), clipPlay.length);
+            play.clips[play.clips.Count - 1] = clipPlay;
             play.progressWriteFrame = Time.frameCount;
-            _trackPlay[trackIndex]  = play;
 
-            ApplyCursor(play.clipPlayable, play.cursor);
+            ApplyCursor(clipPlay.playable, clipPlay.cursor);
             return true;
         }
 
@@ -1148,6 +1357,8 @@ namespace Ale.AnimSimulatorSystem
             ReleaseSkinMaterialInstances();
 
             _trackPlay.Clear();
+            _fadingOut.Clear();
+            _firstPlayFrame.Clear();
             _trackKeyScratch.Clear();
             _alphaTargets.Clear();
             _spriteAlphaOriginal.Clear();
@@ -1186,6 +1397,8 @@ namespace Ale.AnimSimulatorSystem
             public string animName;
             [Tooltip("动画剪辑（AnimationClip）")]
             public AnimationClip clip;
+            /// <summary>剪辑里有没有换图、开关物体或组件的曲线。由 <c>OnValidate</c> 自动填写，不用手动配。</summary>
+            [HideInInspector] public bool hasSwitchCurve;
         }
 
         #endregion
