@@ -599,6 +599,21 @@ animator.PlaybackRate = 1f;   // 元の速度に戻す
   - 対象はキャラクタープレハブの**ルートオブジェクト**の `AnimActor` だけです。自分でシーンに配置したキャラクターは含みません。
 - 自分で読み込んで自分で破棄するキャラクター（マネージャーを経由していないもの）は、退場時にアニメーションコントローラーの `DestroyAnim(out float delay)` を呼びます：表示中のモデルがまとめてフェードアウトするので、`delay` 秒待ってからオブジェクトを破棄します。`false` が返った場合はフェードアウトするものがないので、そのまま破棄できます。`PlaybackRate` を変えている場合は、待ち時間を自分でその値で割ってください。
 
+### 入力
+
+キャラクターのクリックとドラッグには Unity の Input System を使います（`ATK_INPUT_SYSTEM` を有効にしておきます）。マネージャーは、シーンで最初に見つかった `PlayerInput` の Actions から、次の 3 つのアクションを名前で探します。名前はどれもマネージャーの「操作输入」（操作入力）で変えられます：
+
+| 用途 | マネージャーの項目 | 既定の名前 | アクションの設定 |
+|---|---|---|---|
+| カーソルの位置 | Input Action Point Name | `Point` | タイプは Value か Pass Through、Control Type は Vector2。Pass Through のときは Initial State Check にチェックを入れます。入れないと、カーソルを動かすまで位置がわかりません |
+| 左ボタン | Input Action Left Click Name | `Click` | Button、Value、Pass Through のどれでも使えます。マウスの左ボタンやタッチの押下のようなボタンに割り当てます |
+| 右ボタン | Input Action Right Click Name | `RightClick` | 左ボタンと同じです。本システム自身は右ボタンを使わず、押されているかどうかだけを記録します。コードからは `IsRightClickDown` で読めます |
+
+- 3 つのアクションは同じ Action Map に入れます。既定の名前は `UI` で、Input Action Map Name で指定します。
+- この Map は有効になっている必要があります。マネージャーは受け取るだけで、有効化はしません。
+- サンプルの `Assets/Input/AnimSimulatorDemoInput.inputactions` は設定済みなので、そのまま参考にできます。
+- カーソルが止まったまま、その下にキャラクターが読み込まれたり再表示されたりした場合は、アクションリストが自動で開き、そのままクリックできます。
+
 ### ⚠️ プレイヤーカメラ（Player Camera）
 
 **この項目には、キャラクターを描画するカメラを必ず指定してください**。次の 3 つが同時に決まります：

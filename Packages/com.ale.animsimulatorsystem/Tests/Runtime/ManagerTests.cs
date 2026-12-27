@@ -11,6 +11,10 @@ using UnityEngine.TestTools;
 using UnityEngine.UI;
 using static Ale.AnimSimulatorSystem.Tests.ProgressBarTests;
 using Object = UnityEngine.Object;
+#if ATK_INPUT_SYSTEM
+using Ale.Toolkit.Runtime.InputSupport;
+using UnityEngine.InputSystem;
+#endif
 
 namespace Ale.AnimSimulatorSystem.Tests
 {
@@ -67,6 +71,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         private Camera _camera;
         private FakeAnimator _animator;
         private Canvas _hostCanvas;
+        private IDisposable _input; // 用例可能中途失败，由 TearDown 收拾
 
         [SetUp]
         public void SetUp()
@@ -87,6 +92,8 @@ namespace Ale.AnimSimulatorSystem.Tests
         {
             AnimActionPlayer.OnAnimActionStarted -= RecordStart;
             ToolkitAssets.Loader = _loaderPrev;
+            _input?.Dispose();
+            _input = null;
             if (_animator) Object.DestroyImmediate(_animator.gameObject);
             if (_manager) Object.DestroyImmediate(_manager.gameObject);
             if (_camera) Object.DestroyImmediate(_camera.gameObject);
@@ -1364,6 +1371,68 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(0, picked);
         }
 
+        // 光标不动、播放器随角色动画挪开了一点：原地再点一下照样是挑。
+        // isAgain：播放器上一次就留在按钮底下
+        [UnityTest]
+        public IEnumerator Select_PlayerDrifted_PickedInPlace([Values(false, true)] bool isAgain)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, x => player = x);
+            if (isAgain) _manager.MoveAnimActionPlayerToCursor("fake");
+            if (isAgain) player.transform.position = ButtonPos;
+            Physics.SyncTransforms();
+            PointAndClick(ButtonPos);
+            yield return Frames(3);
+            CollectionAssert.IsEmpty(_started);
+
+            player.transform.position += Vector3.right * 2f;
+            Physics.SyncTransforms();
+            Click();
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(20f, Exp);
+        }
+
+        // 反复用按钮打开列表：播放器的深度不变，始终在光标正下方，光标动一点列表不收起。
+        // isCovered：光标底下还有另一个更靠前的播放器
+        [UnityTest]
+        public IEnumerator Select_ManyTimes_PlayerKeepsDepth([Values(true, false)] bool isOrthographic, [Values(false, true)] bool isCovered)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, x => player = x);
+            // 透视时让 z = 0 处的画面与正交一样大
+            _camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(_camera.orthographicSize / 10f);
+            _camera.orthographic = isOrthographic;
+            player.transform.position = new Vector3(0f, 0f, 1f);
+            if (isCovered)
+            {
+                var other = FakeActionPlayer.Create(_animator, Action("other"));
+                other.transform.position = ButtonPos;
+                // 建出来都叫 fake：改名后各自重新登记
+                other.gameObject.SetActive(false);
+                FakeActionPlayer.Set(other, "actionPlayerName", "other");
+                other.gameObject.SetActive(true);
+                player.gameObject.SetActive(false);
+                player.gameObject.SetActive(true);
+                // 它的列表别盖住按钮
+                _manager.GetComponentsInChildren<UIAnimActionList>().Last().transform.Find("Cell").gameObject.SetActive(false);
+            }
+            Physics.SyncTransforms();
+            yield return Frames(2);
+
+            Vector2 cursor = _camera.WorldToScreenPoint(ButtonPos);
+            for (int i = 0; i < 30; i++)
+            {
+                Assert.AreEqual("exp", PointAndClick(ButtonPos));
+                Assert.AreEqual(1f, player.transform.position.z, 0.001f, $"第 {i + 1} 次");
+                Assert.LessOrEqual(Vector2.Distance(_camera.WorldToScreenPoint(player.transform.position), cursor), 1f, $"第 {i + 1} 次");
+                PointAt(ButtonPos + Vector3.right * 0.05f);
+                Assert.IsTrue(player.IsSelecting, $"第 {i + 1} 次");
+                PointAt(Vector3.down * 3f);
+                Assert.IsFalse(player.IsSelecting);
+            }
+            CollectionAssert.IsEmpty(_started);
+        }
+
         // 「开始」的回调里又让玩家挑一次：列表留着，再挑的那条照样算数
         [UnityTest]
         public IEnumerator Select_AgainInStartCallback_StillWaits()
@@ -1512,6 +1581,217 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsNotNull(player.AnimActionCurrent);
             Assert.AreEqual(1, _animator.Calls.Count(x => x.EndsWith(":drag")), "动画已经起播");
             Assert.AreEqual(0f, _animator.GetAnimProgress(player.AnimTrackDefault));
+        }
+
+        #endregion
+
+        #region 点击与悬停的时机
+
+#if ATK_INPUT_SYSTEM
+        // 用虚拟手柄的按键触发真实的输入动作：按住能一直操作，松手才结束
+        [UnityTest]
+        public IEnumerator Input_AnyActionType_HoldsUntilReleased(
+            [Values] InputActionType inputType,
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a", type));
+            _manager.StartAnimSimulator();
+            var input = new FakeClickInput(inputType);
+            _input = input;
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            input.Press(true);
+            Assert.AreEqual(1, _started.Count);
+            yield return new WaitForSeconds(0.2f);
+            PointAt(new Vector3(0.4f, 0.4f, 0f));
+            yield return WaitUntil(() => _animator.GetAnimProgress(player.AnimTrackDefault) > 0.1f);
+            yield return new WaitForSeconds(0.2f);
+            Assert.IsNotNull(player.AnimActionCurrent, "还按着");
+
+            input.Press(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            PointAt(Vector3.zero);
+            input.Press(true);
+            Assert.AreEqual(2, _started.Count, "松手后能接着点");
+        }
+
+        // 按下触发的外部事件里结束又重新开始：同一次按下不能再播一条
+        [UnityTest]
+        public IEnumerator Input_RestartedInStartedEvent_PlaysOnce([Values] InputActionType inputType)
+        {
+            CreateManager();
+            CreatePlayer(Action("a"));
+            _manager.StartAnimSimulator();
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) =>
+            {
+                _manager.StopAnimSimulator(false);
+                _manager.StartAnimSimulator();
+            };
+            var input = new FakeClickInput(inputType);
+            _input = input;
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { input.Press(true); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(1, _started.Count);
+
+            input.Press(false);
+            input.Press(true);
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        /// <summary>一个指定类型的左键动作，由虚拟手柄的按键触发：手柄不受游戏画面有没有焦点影响。</summary>
+        private sealed class FakeClickInput : IDisposable
+        {
+            private readonly Gamepad _gamepad = InputSystem.AddDevice<Gamepad>();
+            private readonly InputActionAsset _actions = ScriptableObject.CreateInstance<InputActionAsset>();
+
+            public FakeClickInput(InputActionType type)
+            {
+                _actions.AddActionMap("UI").AddAction("Click", type, _gamepad.buttonSouth.path);
+                _actions.Enable();
+                ToolkitInputBinder.Actions = _actions;
+            }
+
+            public void Press(bool isDown)
+            {
+                InputSystem.QueueStateEvent(_gamepad, isDown
+                    ? new UnityEngine.InputSystem.LowLevel.GamepadState(UnityEngine.InputSystem.LowLevel.GamepadButton.South)
+                    : new UnityEngine.InputSystem.LowLevel.GamepadState());
+                InputSystem.Update();
+            }
+
+            public void Dispose()
+            {
+                ToolkitInputBinder.Actions = null;
+                Object.DestroyImmediate(_actions);
+                InputSystem.RemoveDevice(_gamepad);
+            }
+        }
+#endif
+
+        // 不接受点击的播放器，第一次悬停也点不动；绕过管理器直接按下也一样
+        [UnityTest]
+        public IEnumerator ProgressBarPlayer_FirstClick_DoesNothing([Values(false, true)] bool isDirect)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a"));
+            FakeActionPlayer.Set(player, "animActionPlayerType", EAnimActionPlayerType.ProgressBar);
+            yield return null;
+            _manager.StartAnimSimulator();
+            if (isDirect) Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
+            else
+            {
+                PointAt(Vector3.zero);
+                Click();
+            }
+            CollectionAssert.IsEmpty(_started);
+        }
+
+#if UNITY_EDITOR
+        // 光标早就停在那里，角色之后才出现：不动光标，列表自己展开，也能直接点。
+        // isMoved：跟随骨骼的播放器，实例化的下一帧才被带到别处，碰撞体还没跟上
+        [UnityTest]
+        public IEnumerator CursorStill_ActorAppears_Reacts(
+            [Values("created", "loaded", "loadedWhileHidden", "reenabled")] string how, [Values(false, true)] bool isMoved, [Values(false, true)] bool isClickAtOnce)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var cursorPos = isMoved ? Vector3.right * 3f : Vector3.zero;
+            PointAt(cursorPos);
+            yield return Frames(3);
+
+            if (how == "created") CreatePlayer(Action("a"));
+            else if (how == "reenabled")
+            {
+                // 光标停在它上面时停用，过一会儿又启用
+                CreatePlayer(Action("a")).transform.position = cursorPos;
+                Physics.SyncTransforms();
+                PointAt(cursorPos);
+                yield return Frames(3);
+                Assert.AreEqual("Open", ListState());
+                _animator.gameObject.SetActive(false);
+                yield return Frames(3);
+                _animator.GetComponentInChildren<AnimActionPlayer>(true).transform.position = Vector3.zero;
+                _animator.gameObject.SetActive(true);
+            }
+            else
+            {
+                _loader.CreatePrefab = () =>
+                {
+                    var prefab = CreatePlayer(Action("a")).GetComponentInParent<FakeAnimator>().gameObject;
+                    _animator = null; // 随模板一起销毁
+                    return prefab;
+                };
+                _manager.StartAnimSimulatorWithParam("x");
+                if (how == "loadedWhileHidden") _manager.StopAnimSimulator(false);
+                _loader.Complete(0);
+                if (how == "loadedWhileHidden")
+                {
+                    yield return new WaitForSeconds(FadeTime);
+                    _manager.StartAnimSimulator();
+                }
+            }
+            var player = _animator ? _animator.GetComponentInChildren<AnimActionPlayer>() : _manager.GetComponentInChildren<AnimActionPlayer>();
+            player.SetSelectedAnimAction(player.GetAnimActionsMeetConditions()[0]);
+            if (isMoved && !isClickAtOnce) player.gameObject.AddComponent<FakeFollower>().Target = cursorPos;
+            else player.transform.position = cursorPos;
+            if (isClickAtOnce)
+            {
+                Click();
+                Assert.AreEqual(1, _started.Count);
+                yield break;
+            }
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            Click();
+            Assert.AreEqual(1, _started.Count);
+        }
+#endif
+
+        /// <summary>像骨骼跟随组件那样，从 Start 的那一帧起在 LateUpdate 里摆好位置。</summary>
+        private sealed class FakeFollower : MonoBehaviour
+        {
+            public Vector3 Target;
+            private bool _isReady;
+            private void Start() => _isReady = true;
+            private void LateUpdate() { if (_isReady) transform.position = Target; }
+        }
+
+        // 正悬停着的播放器随角色动画挪开了一点，光标没动：列表还开着，点下去照样播。
+        // isOtherUnder：光标下换成了另一个播放器，播它的
+        [UnityTest]
+        public IEnumerator CursorStill_HoveredPlayerDrifted_ClickPlays([Values(false, true)] bool isOtherUnder)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a"));
+            var other = FakeActionPlayer.Create(_animator, Action("b"));
+            other.SetSelectedAnimAction(other.GetAnimActionsMeetConditions()[0]);
+            other.transform.position = Vector3.left * 2f;
+            Physics.SyncTransforms();
+            _manager.StartAnimSimulator();
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            player.transform.position += Vector3.right * 2f;
+            if (isOtherUnder) other.transform.position = Vector3.zero;
+            Click();
+            CollectionAssert.AreEqual(new[] { isOtherUnder ? "b" : "a" }, _started);
+        }
+
+        // 还没收到过光标位置（例如用手柄按的进度条按钮）：不能按零值把播放器挪到屏幕角落
+        [UnityTest]
+        public IEnumerator MoveToCursor_CursorUnknown_StaysInView()
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("a"));
+            yield return null;
+            _manager.StartAnimSimulator();
+            _manager.MoveAnimActionPlayerToCursor("fake");
+            Assert.AreEqual(Vector3.zero, player.transform.position);
         }
 
         #endregion

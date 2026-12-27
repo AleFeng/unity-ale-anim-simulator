@@ -599,6 +599,21 @@ The folder paths of background and actor prefabs, anim action players, progress 
   - Only the `AnimActor` on the **root object** of the actor prefab counts; actors you placed in the scene yourself do not.
 - For actors you load and destroy yourself (not through the manager), call the animation controller's `DestroyAnim(out float delay)` on exit: the models being shown fade out together, and you destroy the object after `delay` seconds. A return of `false` means there is nothing to fade out and you can destroy it right away. If you changed `PlaybackRate`, divide the wait time by it yourself.
 
+### Input
+
+Clicking and dragging the actor goes through Unity's Input System (`ATK_INPUT_SYSTEM` must be enabled). The manager looks up the three actions below by name in the Actions of the first `PlayerInput` in the scene; all the names can be changed under "操作输入" (operation input) on the manager:
+
+| Purpose | Field on the manager | Default name | How to set up the action |
+|---|---|---|---|
+| Cursor position | Input Action Point Name | `Point` | Type Value or Pass Through, Control Type Vector2. With Pass Through, tick Initial State Check; otherwise the position is unknown until the cursor moves |
+| Left button | Input Action Left Click Name | `Click` | Button, Value and Pass Through all work; bind it to a button such as the left mouse button or a touch press |
+| Right button | Input Action Right Click Name | `RightClick` | Same as the left button. This system does not use the right button itself; it only records whether it is held, for your code to read from `IsRightClickDown` |
+
+- All three actions must be in the same Action Map, named `UI` by default and set by Input Action Map Name.
+- That map must be enabled: the manager only listens and does not enable it for you.
+- `Assets/Input/AnimSimulatorDemoInput.inputactions` in the sample is already set up; you can copy its settings.
+- If the cursor stays still and the actor is loaded or shown again under it, the action list expands by itself and a click works right away.
+
 ### ⚠️ Player Camera
 
 **This field must point at the camera that renders the actor**; it decides three things at once:

@@ -599,6 +599,21 @@ animator.PlaybackRate = 1f;   // 恢复原速
   - 只认角色预制体**根物体**上的 `AnimActor`；自己摆进场景的角色不算。
 - 自己加载、自己销毁角色的（没有经过管理器），退场时调用动画控制器的 `DestroyAnim(out float delay)`：正在显示的模型一起淡出，等 `delay` 秒后再销毁物体。返回 `false` 表示没有东西要淡出，可以直接销毁。改过播放倍率 `PlaybackRate` 的，等待时间要自己除以它。
 
+### 输入
+
+角色的点击与拖拽走 Unity 的 Input System（要启用 `ATK_INPUT_SYSTEM`）。管理器按名字去场景里第一个 `PlayerInput` 的 Actions 里找下面三个动作，名字都在管理器的「操作输入」里改：
+
+| 用途 | 管理器上的字段 | 默认名字 | 动作怎么配 |
+|---|---|---|---|
+| 光标位置 | Input Action Point Name | `Point` | 类型用 Value 或 Pass Through，Control Type 选 Vector2。用 Pass Through 时勾上 Initial State Check，否则光标动一下之前不知道它在哪 |
+| 左键 | Input Action Left Click Name | `Click` | Button、Value、Pass Through 都可以，绑定到鼠标左键、触屏按下这类按键 |
+| 右键 | Input Action Right Click Name | `RightClick` | 同左键。本系统自己不用右键，只记下有没有按着，给你的代码读 `IsRightClickDown` |
+
+- 三个动作要放在同一个 Action Map 里，默认叫 `UI`，由 Input Action Map Name 指定。
+- 这个 Map 要处于启用状态：管理器只负责接收，不会替你启用它。
+- 样例的 `Assets/Input/AnimSimulatorDemoInput.inputactions` 已经配好，可以直接照着配。
+- 光标停着不动、角色才加载出来或恢复显示的，动作列表会自己展开，直接点就有反应。
+
 ### ⚠️ 玩家相机（Player Camera）
 
 **这一项必须指向渲染角色的那台相机**，它同时决定三件事：

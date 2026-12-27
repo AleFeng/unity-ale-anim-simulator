@@ -5,6 +5,8 @@
         "Ale.AnimSimulatorSystem",
         "Ale.Toolkit.Runtime",
         "Ale.Toolkit.Runtime.UI",
+        "Ale.Toolkit.Input.Runtime",
+        "Unity.InputSystem",
         "UnityEngine.UI",
         "Unity.TextMeshPro",
         "Ale.Condition.Core",

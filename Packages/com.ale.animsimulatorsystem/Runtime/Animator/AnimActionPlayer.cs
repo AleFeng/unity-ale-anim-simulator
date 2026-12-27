@@ -508,8 +508,8 @@ namespace Ale.AnimSimulatorSystem
         }
 
         #region 操作事件
-        // 是否允许操作
-        private bool _isCanOperate = true;
+        // 是否允许操作。没人设置过时，看这个类型的播放器接不接受点击
+        private bool? _isCanOperate;
         
         // 记录播放开始时间（Time.time）
         private float _animActionStartTime = -1f;
@@ -598,7 +598,7 @@ namespace Ale.AnimSimulatorSystem
         )
         {
             // 检查 是否允许操作
-            if (!_isCanOperate) return false;
+            if (!(_isCanOperate ?? IsPlayerOperable)) return false;
 
             // 兑现「选择」：门槛可能在等待期间又不够了，不够时留着，等补回来或玩家离开
             if (_isSelecting)

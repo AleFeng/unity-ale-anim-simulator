@@ -210,8 +210,8 @@ namespace Ale.AnimSimulatorSystem
             ActorSlot.Fade(true);
             BackgroundSlot.Fade(true);
 
-            // 光标可能本来就停在角色上，不等它移动。零值是还没收到过光标位置
-            if (_cursorScreenPos != Vector2.zero) RefreshHover();
+            // 光标可能本来就停在角色上，不等它移动
+            _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
         }
         
         /// <summary>
@@ -338,6 +338,15 @@ namespace Ale.AnimSimulatorSystem
                 ray = cam.ScreenPointToRay(rayScreenPos);
             }
             
+            // 正等玩家挑动作的优先：它就挪在光标底下，前面可能还挡着别的播放器
+            if (_animActionPlayerHover && _animActionPlayerHover.IsSelecting &&
+                _animActionPlayerHover.TryGetComponent(out Collider selecting) &&
+                selecting.Raycast(ray, out RaycastHit hitSelecting, Mathf.Infinity))
+            {
+                hitWorldPos = hitSelecting.point;
+                return selecting;
+            }
+
             // 检测 2D 碰撞体（使用射线与 2D 碰撞体相交）
             RaycastHit2D hit2D = Physics2D.GetRayIntersection(ray, Mathf.Infinity);
             if (hit2D.collider)
@@ -738,10 +747,14 @@ namespace Ale.AnimSimulatorSystem
 
         #region 操作事件处理
         private bool _isDragging; // 是否正在拖拽中
+        private bool _isLeftClickHeld; // 输入那边 左键是否按着。没开始时也照记，与下面那个不同
         private bool _isLeftClickDown; // 是否 左键按下
         private bool _isRightClickDown; // 是否 右键按下
         private bool _isPressOnUi; // 这一次左键 是否按在界面上
         private bool _isHoverBlockedByUi; // 上次刷新悬停时，光标下的模块 是否被界面盖住
+        private int _hoverRefreshFrame; // 到了这一帧就重新判断一次悬停，不等光标移动。0 为不用判断
+        // 实例化的下一帧骨架才开始动，跟随骨骼的播放器要到那一帧的 LateUpdate 才就位，所以再等一帧
+        private const int HoverRefreshDelay = 2;
         private GameObject _selectUi; // 让玩家挑动作时，光标下的界面元素：多半就是打开列表的那个按钮
         private readonly List<RaycastResult> _uiRaycastResults = new List<RaycastResult>();
 
@@ -837,10 +850,30 @@ namespace Ale.AnimSimulatorSystem
             }
         }
 
+        // 刚开始、或有播放器刚登记进来：等它随骨骼摆到位，再判断一次
+        private void RefreshHoverIfPending()
+        {
+            if (!_isAnimSimulatorStarted || _hoverRefreshFrame == 0 || Time.frameCount < _hoverRefreshFrame) return;
+            _hoverRefreshFrame = 0;
+            // 正等玩家挑动作的不判断：播放器随角色动画挪开一点，就会被当成放弃
+            if (!_animActionPlayerHover || !_animActionPlayerHover.IsSelecting) RefreshHoverInPlace(false);
+        }
+
+        // 光标没动，重新判断悬停
+        private void RefreshHoverInPlace(bool isKeepOnMiss)
+        {
+            if (_cursorScreenPos == Vector2.zero) return; // 还没收到过光标位置
+            // 碰撞体默认要等下一次物理更新才跟上
+            Physics.SyncTransforms();
+            Physics2D.SyncTransforms();
+            RefreshHover(isKeepOnMiss);
+        }
+
         /// <summary>
         /// 按光标当前的屏幕坐标，更新光标的世界坐标与悬停的 AnimActionPlayer。
         /// </summary>
-        private void RefreshHover()
+        /// <param name="isKeepOnMiss">光标下没有播放器时，是否保留原来悬停的</param>
+        private void RefreshHover(bool isKeepOnMiss = false)
         {
             // 射线检测 碰撞体
             var hit = RaycastFromCamera(_cursorScreenPos, out Vector3 hitWorldPos);
@@ -858,7 +891,7 @@ namespace Ale.AnimSimulatorSystem
             _isHoverBlockedByUi = animActionPlayerFound && IsCursorOnUi(animActionPlayerFound);
             if (_isHoverBlockedByUi) animActionPlayerFound = null;
             // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
-            ReplaceAnimActionPlayer(animActionPlayerFound);
+            if (animActionPlayerFound || !isKeepOnMiss) ReplaceAnimActionPlayer(animActionPlayerFound);
         }
 
         /// <summary>
@@ -896,15 +929,22 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="isDown">按下还是抬起</param>
         internal void HandleLeftClick(bool isDown)
         {
+            // Button 与 Value 类型的输入动作，按一下会连着来两次「按下」，只认第一次。
+            // 不能看 _isLeftClickDown：第一次触发的外部事件里可能结束又重新开始过，它已经复位了
+            if (_isLeftClickHeld == isDown) return;
+            _isLeftClickHeld = isDown;
             if (!_isAnimSimulatorStarted) return;
 
             if (isDown && _isLeftClickDown == false)
             {
                 // 左键按下
                 _isLeftClickDown = true;
-                // 光标没动，界面也可能刚弹出或刚收起，悬停的结果就过时了
+                // 光标没动，界面也可能刚弹出或刚收起，角色也可能刚出现，悬停的结果就过时了
                 _isPressOnUi = IsCursorOnUi(_animActionPlayerHover);
-                if (_isPressOnUi != _isHoverBlockedByUi) RefreshHover();
+                bool isUiChanged = _isPressOnUi != _isHoverBlockedByUi;
+                // 播放器随角色动画挪开一点的，光标下没有别的播放器就仍算点中它；正等玩家挑动作的，换都不换
+                if (isUiChanged || !_animActionPlayerHover || !_animActionPlayerHover.IsSelecting)
+                    RefreshHoverInPlace(isKeepOnMiss: !isUiChanged);
                 _cursorScreenPosLast = _cursorScreenPos; // 记录 起始屏幕位置
                 _cursorWorldPosLast = _cursorWorldPos; // 记录 起始世界位置
                 
@@ -1070,6 +1110,8 @@ namespace Ale.AnimSimulatorSystem
             if (_animActionPlayerRegisterDic.ContainsKey(animActionPlayer.ActionPlayerName))
                 AnimSimLog.Warn(this, $"动画动作播放器 名称 '{animActionPlayer.ActionPlayerName}' 重复注册，已覆盖旧的实例。");
             _animActionPlayerRegisterDic[animActionPlayer.ActionPlayerName] = animActionPlayer;
+            // 光标可能早就停在它身上
+            _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
 
             // 从空闲列表 获取  动画动作播放器列表UI 实例
             UIAnimActionList uiAnimActionListInstance = null;
@@ -1111,6 +1153,8 @@ namespace Ale.AnimSimulatorSystem
         {
             // 注销 动画动作播放器
             if (!animActionPlayer) return false;
+            // 不再算悬停着：否则它再启用时，光标下还是它，列表就不会重新展开
+            if (_animActionPlayerHover == animActionPlayer) ReplaceAnimActionPlayer(null);
             
             // 从 注册列表 移除。重名时登记的可能是另一个，不能连它一起去掉
             if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayer.ActionPlayerName, out var registered) &&
@@ -1170,6 +1214,7 @@ namespace Ale.AnimSimulatorSystem
             {
                 _animActionPlayerHover.SetIsCanOperate(true, true);
                 _selectUi = GetCursorUi();
+                _isHoverBlockedByUi = false; // 光标下的界面从现在起不算挡着它，见 IsCursorOnUi
             }
         }
         
@@ -1214,7 +1259,7 @@ namespace Ale.AnimSimulatorSystem
         }
 
         /// <summary>
-        /// 将 动画动作播放器 移动到光标位置
+        /// 将 动画动作播放器 移动到光标位置。离相机的远近不变
         /// </summary>
         /// <param name="animActionPlayerName"></param>
         public void MoveAnimActionPlayerToCursor(string animActionPlayerName)
@@ -1222,7 +1267,12 @@ namespace Ale.AnimSimulatorSystem
             // 获取 指定的 动画动作播放器
             if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out var animActionPlayer))
             {
-                // 将AnimActionPlayer移动到鼠标的位置。
+                // 将AnimActionPlayer移动到鼠标的位置。不能直接用 _cursorWorldPos：它是射线打中碰撞体的那一点，
+                // 打中的就是这个播放器时，每次都会朝相机挪近一个半径
+                Camera cam = PlayerCamera;
+                float depth = cam ? cam.WorldToScreenPoint(animActionPlayer.transform.position).z : 0f;
+                // 在相机背后的看不见，仍放到光标处。零值是还没收到过光标位置
+                if (depth > 0f && _cursorScreenPos != Vector2.zero) _cursorWorldPos = cam.ScreenToWorldPoint(new Vector3(_cursorScreenPos.x, _cursorScreenPos.y, depth));
                 animActionPlayer.transform.position = _cursorWorldPos;
                 // 碰撞体默认要等下一次物理更新才跟上，这之前光标一动，射线就打不中它，列表会当场收起
                 Physics.SyncTransforms();
@@ -1484,9 +1534,10 @@ namespace Ale.AnimSimulatorSystem
             progressBarInstance.ModifyProgressValue(valueModify);
         }
 
-        // 驱动 动作进度条 的自动触发。没在运行时先等着，开始后补上
+        // 补判悬停，驱动 动作进度条 的自动触发。没在运行时先等着，开始后补上
         private void Update()
         {
+            RefreshHoverIfPending();
             // 逐条都要看：前一条播出来的动作，外部事件里可能就把模拟器结束了
             foreach (var progressBar in _progressBarInstanceDic.Values)
                 if (_isAnimSimulatorStarted && progressBar is UIActionProgressBar actionProgressBar && actionProgressBar)
