@@ -764,7 +764,7 @@ namespace Ale.AnimSimulatorSystem
         private void SampleClip(CubismRenderController renderController, FTrackPlayState state)
         {
             if (!state.clip || !renderController) return;
-            var model = renderController.Model;
+            var model = renderController.FindCubismModel();
             var target = model ? model.gameObject : renderController.gameObject;
             state.clip.SampleAnimation(target, state.progress * state.clip.length);
         }
@@ -961,7 +961,8 @@ namespace Ale.AnimSimulatorSystem
             _managedPartIds.Clear();
             _originalTextures.Clear();
 
-            var model = live2DRenderController ? live2DRenderController.Model : null;
+            // 不用 CubismRenderController.Model / CubismRenderer.Drawable：5-r.4.x 里它们不公开
+            var model = live2DRenderController ? live2DRenderController.FindCubismModel() : null;
             if (model)
             {
                 var parts = model.Parts;
@@ -974,9 +975,10 @@ namespace Ale.AnimSimulatorSystem
             {
                 foreach (var r in live2DRenderController.Renderers)
                 {
-                    if (!r || !r.Drawable) continue;
-                    _rendererByDrawableId[r.Drawable.Id] = r;
-                    _originalTextures[r.Drawable.Id] = r.MainTexture;
+                    var drawable = r ? r.GetComponent<CubismDrawable>() : null;
+                    if (!drawable) continue;
+                    _rendererByDrawableId[drawable.Id] = r;
+                    _originalTextures[drawable.Id] = r.MainTexture;
                 }
             }
 

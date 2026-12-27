@@ -67,7 +67,7 @@ MonoBehaviour:
         m_FallbackState: 0
         m_WaitForCompletion: 0
         m_LocalVariables: []
-    actionIcon: {fileID: 21300000, guid: 1241952a28d2892499a075aee43f40a3, type: 3}
+    actionIcon: {fileID: 0}
     animTrack: 0
     animTrackSub: 0
     showGizmos: 1

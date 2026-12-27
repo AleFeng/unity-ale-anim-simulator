@@ -93,12 +93,19 @@
 ![alt text](Docs~/image-43.webp)
 
 - 示例场景（Demo）以 **UPM 的 Sample 形式随包分发**，需要先导入才会出现在工程里。
+  - 运行示例场景前，工程里要有这些（本仓库之外的全新工程默认不全有）：
+    - 安装 `Addressables`、`Input System`、`Localization` 三个包，工程用 URP 渲染管线，`Player Settings > Active Input Handling` 包含 Input System。
+    - 在 Ale Toolkit 欢迎窗口启用 `ATK_ADDRESSABLE` 与 `ATK_INPUT_SYSTEM`。
+    - 导入 TMP 基础资源：菜单 `Window > TextMeshPro > Import TMP Essential Resources`。
+    - 导入样例后，在本插件欢迎窗口点 **[登记样例到 Addressables]**。
   - 导入：菜单 `Window > Package Manager` → 左侧选中 **Anim Simulator System** → 右侧 **Samples** 页 → 点击 `Anim Simulator System Demo` 的 [Import]。
   - 导入后的位置：`Assets\Samples\Anim Simulator System\<版本号>\Anim Simulator System Demo\`
   - 里面有两个示例场景，按要看的后端打开其中一个，直接 运行游戏 就能在 Game窗口 中看到 动画模拟器系统 的演示内容：
     - `AnimSimulatorSystemDemo_Spine.unity`：需要先装 Spine 运行时（URP 工程含 `urp-shaders`）并启用 `ASS_SPINE`。
     - `AnimSimulatorSystemDemo_Live2D.unity`：需要先导入 Live2D Cubism SDK、启用 `ASS_LIVE2D`，URP 工程还要做好那三项必需设置。
     - 安装与启用的方法见下面的 [Spine 接入](#spine-接入) 与 [Live2D 接入](#live2d-接入)。
+  - 示例场景显示中文，字体（Noto Sans SC，OFL 授权）随样例带着。样例带了多语言字符串表，但不带 `Localization Settings`、语言列表和各语言的字体；要切语言，在自己的工程里建好这些。
+  - 示例场景在 Unity 6000.3 + Cubism 5-r.5 下验证过。在 2022.3 上没有验证过；`Koharu` 角色按 5-r.5 制作，装 5-r.4.x 时它引用的两个材质会缺失。
 
 > Sample 是**复制**到 `Assets` 下的，属于你自己的工程资产，可以随意修改，不会被包升级覆盖。反过来，包本体位于 `Packages\com.ale.animsimulatorsystem\`，不要把游戏资产放进去。
 
@@ -291,11 +298,22 @@ Spine 的 Skin 是骨架数据里的一等公民，因此**皮肤名直接就是
 
 Live2D Cubism SDK for Unity **不是 UPM 包**：官方以 `.unitypackage` 分发，其中包含专有的 Cubism Core 原生库（开源的 `Live2D/CubismUnityComponents` 仓库既没有 `package.json`、也不含 Core）。因此它无法写进本包的 `dependencies`，只能手动导入。
 
-1. 从 [Live2D 官方下载页](https://www.live2d.com/en/sdk/download/unity/) 下载 Cubism SDK for Unity。
+**先按 Unity 版本选 SDK 版本**，官方下载页默认给的是最新版：
+
+| Unity | Cubism SDK for Unity | 渲染管线 |
+|---|---|---|
+| 6000.0 及以上 | 5-r.5 | 只支持 URP |
+| 2022.3 | 5-r.4.1 | 没有 URP 渲染通道，下面的三项设置不适用 |
+
+5-r.5 在 2022.3 上编译不过（用了 Unity 6 才有的渲染接口）。本插件在上表两种组合下都能编译；2022.3 这一组只验证过编译和自动测试，模型显示没有验证过。
+
+1. 从 [Live2D 官方下载页](https://www.live2d.com/en/sdk/download/unity/) 下载上表对应版本的 Cubism SDK for Unity。
 2. 把 `.unitypackage` 拖入工程，导入到 `Assets/Live2D/Cubism/`。导入完成后**关闭并重新打开工程**（官方要求）。
 3. 在欢迎窗口中启用 `ASS_LIVE2D`。SDK 自带 `Live2D.Cubism` 程序集定义，本插件会自动引用到。
 
 #### URP 工程的三项必需设置
+
+只针对 Cubism 5-r.5。
 
 三项缺一不可，且**症状互不相同、都不会报错**，照 [官方 URP 导入说明](https://docs.live2d.com/en/cubism-sdk-tutorials/urp-import/) 逐项配好：
 
