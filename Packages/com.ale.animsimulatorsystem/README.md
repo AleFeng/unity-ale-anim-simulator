@@ -1143,7 +1143,7 @@ OperationTip                  ← CanvasGroup + Animator(AC_OperationTip)
 | 角色交互 | `AnimSimulatorManager` 的 `ToolkitInputBinder` + **物理射线**（`Physics2D.GetRayIntersection`） | 光标移动、列表的悬停淡入 / 展开、点击 / 拖拽 / 旋转 / 按压驱动动画 |
 | 列表交互 | **UI EventSystem**（`GraphicRaycaster` + `InputSystemUIInputModule`） | 列表滚轮、格子点击 |
 
-角色交互**完全绕开 EventSystem**。所以 EventSystem 一旦坏掉，**悬停展开一切正常，只有列表滚不动、格子点不动**——极易误判成列表本身的问题。检查项：
+角色交互不靠 EventSystem 触发，只向它问一件事：光标是不是停在按钮、滑条这类能操作的界面上（见[界面盖住角色时](#界面盖住角色时)）。所以 EventSystem 一旦坏掉，**悬停展开一切正常，只有列表滚不动、格子点不动**——极易误判成列表本身的问题。检查项：
 
 - EventSystem 上 `InputSystemUIInputModule` 的 `Actions Asset`，以及 `Point` / `Left Click` / `Scroll Wheel` 等动作引用，必须都指向工程内**确实存在**的 `.inputactions` 资产。引用指向一份已被删除的资产时，Inspector 里**看起来仍有名字**（如 `UI/ScrollWheel`），但实际解析为 null，不会有任何报错。
 - 场景里的 `PlayerInput` 若设置了 `UI Input Module`，它会在运行时用**自己的** Actions 覆盖模块的 Actions Asset，并按「动作图名/动作名」重映射引用。**两边应指向同一份资产**，否则重映射可能整体落空、把引用全部洗成 null。
@@ -1323,7 +1323,21 @@ public class AnimSimulatorSaveExample : MonoBehaviour
 
 **配置列表展开时，点面板以外的任意位置即可收起它**，那一次点击不会派发给角色。眼睛按钮与配置列表本身算「面板之内」，点它们不触发收起——前者留给按钮自己切换，后者是正在改配置。
 
-> **配置面板展开期间，角色交互会被挂起。** 本系统的悬停判定是**相机物理射线**、不经 GraphicRaycaster，点在 UI 上会照样穿透到后面的角色身上；拖透明度滑条尤其危险——会被识别成一次拖拽型动作。
+> **配置面板展开期间，角色交互会被挂起**，点在面板的空白处也不会点到角色。
+
+### 界面盖住角色时
+
+你自己的弹窗、菜单可以直接放在角色前面，点按钮、拖滑条不会穿透到角色，光标停在上面时动作列表也不展开。规则如下：
+
+- 只看光标下**最上层**的 UGUI 元素。它或它的父级能响应点击、按下或拖拽（`Button`、`Toggle`、`Slider`、`ScrollRect`、`EventTrigger` 等，置灰的也算），这一下就归界面。
+- 只是一张图片或文字、本身不能操作的，不拦，角色照常响应。
+- 动作列表不算界面，它本来就盖在角色的热点上。
+- 已经按住角色在拖的，划过按钮不会打断，在按钮上松手照常收尾。
+- 场景里没有 `EventSystem` 时不做这项判断。
+
+想让某个能操作的元素不拦（例如只用来显示的滑条），去掉它各个图片的 `Raycast Target`。画在角色**后面**的可操作界面（例如铺满屏幕的背景按钮）同样会拦，也这样处理。
+
+想在整个面板打开期间都不响应角色，或界面不是用 UGUI 做的，就在打开时把 `AnimSimulatorManager.Instance.IsUiCapturingInput` 设为 `true`，关闭时设回 `false`。包自带的配置面板也用这个标记，它收起时会设回 `false`。
 
 ### 接线与降级
 

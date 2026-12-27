@@ -151,8 +151,8 @@ namespace Ale.AnimSimulatorSystem
                 else listRoot.localScale = scale;
             }
 
-            // 展开期间独占输入：本系统的悬停判定是物理射线、不经 GraphicRaycaster，
-            // 点开关 / 拖滑条会穿透到后面的角色身上。详见 AnimSimulatorManager.IsUiCapturingInput。
+            // 展开期间独占输入：点在面板的空白处也不该点到后面的角色。
+            // 详见 AnimSimulatorManager.IsUiCapturingInput。
             var manager = AnimSimulatorManager.Instance;
             if (manager) manager.IsUiCapturingInput = isExpanded;
         }

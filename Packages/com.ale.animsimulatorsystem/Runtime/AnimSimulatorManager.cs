@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using Ale.Condition;
 using Ale.Toolkit.Runtime;
 
@@ -498,9 +500,8 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>
         /// UI 正在独占输入：为真时左键不再派发给角色。
         ///
-        /// <para>本系统的悬停判定是<b>相机物理射线</b>（见 <c>HandlePointMove</c>），不经 GraphicRaycaster，
-        /// 所以点在 UI 上的操作会照样穿透到后面的角色身上。配置面板展开时置位它，免得点开关、
-        /// 拖滑条的动作被当成对角色的操作——拖滑条尤其危险，会被识别成拖拽型动作。</para>
+        /// <para>按钮、滑条这类能操作的 UGUI 元素不用管它，点在上面本来就不会派发给角色。
+        /// 要在整个面板打开期间都不响应角色、或界面不是用 UGUI 做的，才需要置位。配置面板展开时会置位它。</para>
         /// </summary>
         public bool IsUiCapturingInput { get; set; }
 
@@ -739,6 +740,9 @@ namespace Ale.AnimSimulatorSystem
         private bool _isDragging; // 是否正在拖拽中
         private bool _isLeftClickDown; // 是否 左键按下
         private bool _isRightClickDown; // 是否 右键按下
+        private bool _isPressOnUi; // 这一次左键 是否按在界面上
+        private bool _isHoverBlockedByUi; // 上次刷新悬停时，光标下的模块 是否被界面盖住
+        private readonly List<RaycastResult> _uiRaycastResults = new List<RaycastResult>();
 
         /// <summary>右键当前是否处于按下状态。本系统自身不消费右键，此状态供上层业务取用。</summary>
         public bool IsRightClickDown => _isRightClickDown;
@@ -815,8 +819,8 @@ namespace Ale.AnimSimulatorSystem
                 // 处理拖拽移动
                 if (cursorDeltaDirSs.sqrMagnitude > Mathf.Epsilon || cursorDeltaDirWs.sqrMagnitude > Mathf.Epsilon)
                 {
-                    // 播放中的模块 处理拖拽移动。配置面板展开时不派发——拖透明度滑条会被识别成拖拽型动作。
-                    if (_isDragging && !IsUiCapturingInput)
+                    // 播放中的模块 处理拖拽移动。按在界面上的不派发：还在收尾的拖拽动作会跟着滑条一起动。
+                    if (_isDragging && !_isPressOnUi && !IsUiCapturingInput)
                     {
                         foreach (var animActionPlayer in SnapshotPlayingList())
                         {
@@ -849,8 +853,31 @@ namespace Ale.AnimSimulatorSystem
             if (hit)
                 // 获取 AnimActionPlayer组件
                 animActionPlayerFound = hit.GetComponent<AnimActionPlayer>();
+            // 上面盖着能操作的界面，当作没有悬停在它上面
+            _isHoverBlockedByUi = animActionPlayerFound && IsCursorOnUi();
+            if (_isHoverBlockedByUi) animActionPlayerFound = null;
             // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
             ReplaceAnimActionPlayer(animActionPlayerFound);
+        }
+
+        /// <summary>
+        /// 光标下最上层的界面元素能不能操作：它或它的父级响应点击、按下或拖拽。
+        /// 只是一张图片的不算；动作列表也不算，它本来就盖在角色的热点上。
+        /// </summary>
+        private bool IsCursorOnUi()
+        {
+            var eventSystem = EventSystem.current;
+            if (!eventSystem) return false;
+
+            eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = _cursorScreenPos }, _uiRaycastResults);
+            // 相机上挂着物理射线检测器时，最上层可能就是角色自己
+            if (_uiRaycastResults.Count == 0 || !(_uiRaycastResults[0].module is GraphicRaycaster)) return false;
+
+            var uiTop = _uiRaycastResults[0].gameObject;
+            if (uiTop.GetComponentInParent<UIAnimActionList>()) return false;
+            return ExecuteEvents.GetEventHandler<IPointerClickHandler>(uiTop) ||
+                   ExecuteEvents.GetEventHandler<IPointerDownHandler>(uiTop) ||
+                   ExecuteEvents.GetEventHandler<IDragHandler>(uiTop);
         }
         
         /// <summary>
@@ -865,6 +892,9 @@ namespace Ale.AnimSimulatorSystem
             {
                 // 左键按下
                 _isLeftClickDown = true;
+                // 光标没动，界面也可能刚弹出或刚收起，悬停的结果就过时了
+                _isPressOnUi = IsCursorOnUi();
+                if (_isPressOnUi != _isHoverBlockedByUi) RefreshHover();
                 _cursorScreenPosLast = _cursorScreenPos; // 记录 起始屏幕位置
                 _cursorWorldPosLast = _cursorWorldPos; // 记录 起始世界位置
                 
@@ -889,9 +919,8 @@ namespace Ale.AnimSimulatorSystem
                 // 放在它后面就永远轮不到这里。
                 if (TryCollapseDisplayConfigPanelByClick()) return;
 
-                // 配置面板展开时挂起角色交互：本系统的悬停判定是物理射线、不经 GraphicRaycaster，
-                // 点在 UI 上会照样穿透到后面的角色身上。见 IsUiCapturingInput 的说明。
-                if (IsUiCapturingInput) return;
+                // 按在界面上，或配置面板展开、外部要求挂起角色交互（见 IsUiCapturingInput）时，不派发给角色
+                if (_isPressOnUi || IsUiCapturingInput) return;
 
                 // 通知模块开始拖拽
                 if (_animActionPlayerHover)
@@ -948,11 +977,14 @@ namespace Ale.AnimSimulatorSystem
                 // 通知 正在播放的模块。不用快照：拖动的回调里停用管理器会走到这里，那时快照正在被遍历
                 var animActionPlayers = new List<AnimActionPlayer>(_animActionPlayerPlayingList) { _animActionPlayerReplaced };
                 _animActionPlayerReplaced = null;
-                foreach (var animActionPlayer in animActionPlayers)
-                    if (animActionPlayer) animActionPlayer.OnLeftClickUp(_cursorWorldPos);
-                // 通知 悬停的模块（若不是 正在播放的模块）
-                if (_animActionPlayerHover && _animActionPlayerPlayingList.Contains(_animActionPlayerHover) == false)
-                    _animActionPlayerHover.OnLeftClickUp(_cursorWorldPos);
+                if (!_isPressOnUi) // 按在界面上的，松手也归界面
+                {
+                    foreach (var animActionPlayer in animActionPlayers)
+                        if (animActionPlayer) animActionPlayer.OnLeftClickUp(_cursorWorldPos);
+                    // 通知 悬停的模块（若不是 正在播放的模块）
+                    if (_animActionPlayerHover && _animActionPlayerPlayingList.Contains(_animActionPlayerHover) == false)
+                        _animActionPlayerHover.OnLeftClickUp(_cursorWorldPos);
+                }
                 
                 // 结束拖拽
                 _isDragging = false;

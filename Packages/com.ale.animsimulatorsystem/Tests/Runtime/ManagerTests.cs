@@ -6,7 +6,9 @@ using System.Reflection;
 using Ale.Toolkit.Runtime;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 using static Ale.AnimSimulatorSystem.Tests.ProgressBarTests;
 using Object = UnityEngine.Object;
 
@@ -64,6 +66,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         private Canvas _canvas;
         private Camera _camera;
         private FakeAnimator _animator;
+        private Canvas _hostCanvas;
 
         [SetUp]
         public void SetUp()
@@ -87,6 +90,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             if (_animator) Object.DestroyImmediate(_animator.gameObject);
             if (_manager) Object.DestroyImmediate(_manager.gameObject);
             if (_camera) Object.DestroyImmediate(_camera.gameObject);
+            if (_hostCanvas) Object.DestroyImmediate(_hostCanvas.gameObject);
             Object.DestroyImmediate(_templates);
             Object.DestroyImmediate(_config);
         }
@@ -1019,6 +1023,200 @@ namespace Ale.AnimSimulatorSystem.Tests
             Click();
             Assert.AreEqual(1, _started.Count);
         }
+
+        #endregion
+
+        #region 界面盖住角色
+
+        // 接入方自己的界面：正中一个 100 像素见方的元素，正好盖住摆在原点的角色。EventSystem 挂在画布上，随它一起销毁
+        private T CreateHostUi<T>(bool withEventSystem = true) where T : Component
+        {
+            _hostCanvas = new GameObject("HostCanvas", typeof(Canvas), typeof(GraphicRaycaster)).GetComponent<Canvas>();
+            _hostCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            if (withEventSystem) _hostCanvas.gameObject.AddComponent<EventSystem>();
+            var rect = NewRect("HostUi", _hostCanvas.transform);
+            rect.gameObject.AddComponent<Image>();
+            var ui = rect.GetComponent<T>();
+            return ui ? ui : rect.gameObject.AddComponent<T>();
+        }
+
+        // 挪到世界坐标 worldPos 处，边长 0.2 个单位：不管游戏画面多大，都不会盖到原点
+        private void PlaceSmall(Component ui, Vector3 worldPos)
+        {
+            ui.transform.position = _camera.WorldToScreenPoint(worldPos);
+            ((RectTransform)ui.transform).sizeDelta = Vector2.one * (0.2f * _camera.pixelHeight / (_camera.orthographicSize * 2f));
+        }
+
+        // 一次完整的点击：管理器与 EventSystem 各收各的
+        private void ClickBoth()
+        {
+            var pointer = new PointerEventData(EventSystem.current) { position = _camera.WorldToScreenPoint(Vector3.zero) };
+            var hits = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(pointer, hits);
+            Click();
+            if (hits.Count > 0) ExecuteEvents.ExecuteHierarchy(hits[0].gameObject, pointer, ExecuteEvents.pointerClickHandler);
+        }
+
+        // isCursorStill：光标已经停在角色上，按钮之后才弹出来；点完按钮收起，光标也没动过
+        [UnityTest]
+        public IEnumerator HostUi_Button_OnlyButtonReacts([Values(false, true)] bool isCursorStill, [Values(false, true)] bool isOnChild)
+        {
+            UseAutoBars("bar");
+            CreateManager();
+            var action = Action("a");
+            action.progressBarConfigs = new[] { new AnimAction.AnimActionProgressBarConfig { progressName = "bar", progressModifyValue = 10f } };
+            CreatePlayer(action);
+            _manager.StartAnimSimulator();
+            yield return Frames(2);
+            if (isCursorStill) PointAt(Vector3.zero);
+            var button = CreateHostUi<Button>();
+            if (isOnChild) NewRect("Label", button.transform).gameObject.AddComponent<Image>();
+            int clickCount = 0;
+            button.onClick.AddListener(() => clickCount++);
+            yield return Frames(2);
+            if (!isCursorStill) PointAt(Vector3.zero);
+
+            ClickBoth();
+            yield return Frames(2);
+            Assert.AreEqual(1, clickCount);
+            CollectionAssert.IsEmpty(_started);
+            Assert.IsTrue(_manager.TryGetProgressValue("bar", out float progress));
+            Assert.AreEqual(0f, progress);
+
+            button.gameObject.SetActive(false);
+            yield return null;
+            Click();
+            Assert.AreEqual(1, _started.Count, "按钮收起后，光标不动也能点到角色");
+        }
+
+        // 只是挡着的图片不算；场景里没有 EventSystem 时按钮本来就点不了，也不算
+        [UnityTest]
+        public IEnumerator HostUi_ImageOrNoEventSystem_ActorReacts([Values(false, true)] bool isButton)
+        {
+            CreateManager();
+            CreatePlayer(Action("a"));
+            _manager.StartAnimSimulator();
+            if (isButton) CreateHostUi<Button>(withEventSystem: false);
+            else CreateHostUi<Image>();
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            Click();
+            Assert.AreEqual(1, _started.Count);
+        }
+
+        // 按住角色拖到按钮上（按钮下面仍是角色）再松手：拖的过程与收尾都不受影响。
+        // isBack：先划回角色上再松手，之后还能接着点
+        [UnityTest]
+        public IEnumerator HostUi_DragFromActorOntoButton_FollowsAndCompletes([Values(false, true)] bool isBack)
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("drag", EAnimActionOperationType.Drag));
+            _manager.StartAnimSimulator();
+            PlaceSmall(CreateHostUi<Button>(), Vector3.up * 0.3f);
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            Assert.IsNotNull(player.AnimActionCurrent);
+
+            PointAt(Vector3.up * 0.3f);
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(0.3f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
+            if (isBack) PointAt(Vector3.up * 0.1f);
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            Assert.AreEqual(1, _started.Count);
+
+            Click();
+            Assert.AreEqual(isBack ? 2 : 1, _started.Count);
+        }
+
+        // 拖拽动作松手后还在收尾时去拖滑条：不能带着它一起动
+        [UnityTest]
+        public IEnumerator HostUi_DragSliderWhileActionEnding_ActionStays()
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("drag", EAnimActionOperationType.Drag));
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 5f);
+            _manager.StartAnimSimulator();
+            PlaceSmall(CreateHostUi<Slider>(), Vector3.right);
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            PointAt(Vector3.up * 0.3f);
+            yield return new WaitForSeconds(0.2f);
+            _manager.HandleLeftClick(false);
+            float progress = _animator.GetAnimProgress(player.AnimTrackDefault);
+
+            PointAt(Vector3.right);
+            _manager.HandleLeftClick(true);
+            PointAt(Vector3.right + Vector3.up * 0.8f);
+            yield return new WaitForSeconds(0.2f);
+            _manager.HandleLeftClick(false);
+            Assert.IsNotNull(player.AnimActionCurrent);
+            Assert.AreEqual(progress, _animator.GetAnimProgress(player.AnimTrackDefault), 0.001f);
+        }
+
+#if UNITY_EDITOR
+        // 光标停在按钮上：下面的动作列表不展开；按着按钮划到角色上，松手前也不展开
+        [UnityTest]
+        public IEnumerator HostUi_HoverButton_ListStaysClosed()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            CreatePlayer(Action("a"));
+            var button = CreateHostUi<Button>();
+            yield return Frames(5);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+
+            _manager.HandleLeftClick(true);
+            button.gameObject.SetActive(false);
+            PointAt(Vector3.up * 0.1f);
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+            _manager.HandleLeftClick(false);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            CollectionAssert.IsEmpty(_started);
+
+            button.gameObject.SetActive(true);
+            yield return Frames(2);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState());
+        }
+
+        // 动作列表自己盖在角色上：不算界面，悬停与点击照旧
+        [UnityTest]
+        public IEnumerator HostUi_ActionListOnTop_ActorReacts()
+        {
+            UseAnimatedActionList();
+            var cell = NewRect("Cell", _config.uiAnimActionListPrefab.transform);
+            cell.gameObject.AddComponent<Image>();
+            cell.gameObject.AddComponent<Button>();
+            CreateManager();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.gameObject.AddComponent<GraphicRaycaster>();
+            Set(_manager, "uiAnimActionListRoot", NewRect("ListRoot", _canvas.transform));
+            CreateHostUi<Button>().gameObject.SetActive(false); // 只借它的 EventSystem
+            _manager.StartAnimSimulator();
+            CreatePlayer(Action("a"));
+            yield return Frames(5);
+            var hits = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(
+                new PointerEventData(EventSystem.current) { position = _camera.WorldToScreenPoint(Vector3.zero) }, hits);
+            Assert.AreEqual("Cell", hits[0].gameObject.name, "列表确实盖在角色上");
+
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            Click();
+            Assert.AreEqual(1, _started.Count);
+        }
+#endif
 
         #endregion
 
