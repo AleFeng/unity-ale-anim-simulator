@@ -560,7 +560,8 @@ namespace Ale.AnimSimulatorSystem
             if (_isTakeEffectRaised || _animActionCurrent == null ||
                 !IsProgressAtEnd(_animActionCurrent.actionOperationType, _animProgressDampingTarget, current, _animActionCurrent.isReverse)) return;
             _isTakeEffectRaised = true;
-            OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent);
+            if (_progressSource.autoPlayBar) _progressSource.autoPlayBar.RaiseByAutoPlayed(() => OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent));
+            else OnAnimActionTakeEffect?.Invoke(this, _animActionCurrent);
         }
 
         /// <summary>
@@ -856,7 +857,7 @@ namespace Ale.AnimSimulatorSystem
         {
             var animAction = _animActionCurrent;
             var animData = _animDataCurrent;
-            int loadVersion = _animActionLoadVersion;
+            var progressSource = _progressSource;
             // 补完去动画的结尾，退回去开头；倒放的反过来
             float progressTarget = isToEnd != animAction.isReverse ? 1f : 0f;
             // 新加的数组元素可能是 0
@@ -877,7 +878,7 @@ namespace Ale.AnimSimulatorSystem
                     {
                         CheckProgressTakeEffect(progressNew);
                         // 上一句里外部可能停掉或换掉了动作，这份进度仍算给本动作
-                        ModifyProgressBarsValue(animAction, loadVersion, progressNew - progressPrev);
+                        ModifyProgressBarsValue(animAction, progressSource, progressNew - progressPrev);
                         // 被停掉的协程要到下一次 yield 才真的停，这里自己退出
                         if (_animDataCurrent != animData) yield break;
                     }
@@ -1171,12 +1172,12 @@ namespace Ale.AnimSimulatorSystem
                 // 修改 进度条的值。循环模式用环绕增量，直接相减会在绕回起点时多算一整份。
                 // 先取出再触发「生效」：外部在那里停掉或换掉动作时，这份进度仍算给本动作
                 var animAction = _animActionCurrent;
-                int loadVersion = _animActionLoadVersion;
+                var progressSource = _progressSource;
                 float progressDelta = _animProgressIsLoop
                     ? _animProgressDampingDeltaLoop
                     : _animProgressDampingTarget - _animProgressDampingStart;
                 CheckProgressTakeEffect(_animProgressDampingTarget);
-                ModifyProgressBarsValue(animAction, loadVersion, progressDelta);
+                ModifyProgressBarsValue(animAction, progressSource, progressDelta);
             }
         }
 
@@ -1197,7 +1198,7 @@ namespace Ale.AnimSimulatorSystem
             int trackIndex = GetCurrentAnimActionTrackIndex();
             var animData = _animDataCurrent;
             var animAction = _animActionCurrent;
-            int loadVersion = _animActionLoadVersion;
+            var progressSource = _progressSource;
 
             // 快照本次的插值参数，避免回调里读到后续调用改写过的字段
             float progressStart = _animProgressDampingStart;
@@ -1245,11 +1246,11 @@ namespace Ale.AnimSimulatorSystem
                         // 进度绕回起点时，规整后的两个进度相减约为 ±1，会多算一整份。改用这一帧沿环绕路径走过的量。
                         float tDelta = t - tPrev;
                         tPrev = t;
-                        ModifyProgressBarsValue(animAction, loadVersion, deltaLoop * tDelta);
+                        ModifyProgressBarsValue(animAction, progressSource, deltaLoop * tDelta);
                     }
                     else
                     {
-                        ModifyProgressBarsValue(animAction, loadVersion, progressNew - progressPrev);
+                        ModifyProgressBarsValue(animAction, progressSource, progressNew - progressPrev);
                     }
                 },
                 EToolkitEase.Linear, unscaled: false,
@@ -1315,8 +1316,20 @@ namespace Ale.AnimSimulatorSystem
         /// <c>true</c>——故调用方在「起播成功」分支里读到的必定是本次这一条。</para>
         /// </summary>
         public AnimAction AnimActionCurrent => _animActionCurrent;
-        // 当前动作起播时的 AnimSimulatorManager.LoadVersion
-        private int _animActionLoadVersion;
+        // 当前动作加进度时用的来历。每次播放新建一份：停掉或换掉之后，先取出来的那份仍指着原来那次
+        private ProgressSource _progressSource;
+
+        // 一次播放所加进度的来历
+        private sealed class ProgressSource
+        {
+            // 起播时的 AnimSimulatorManager.LoadVersion
+            public int loadVersion;
+            // 自动触发它的进度条。不是自动触发的为 null
+            public UIActionProgressBar autoPlayBar;
+        }
+
+        /// <summary>由进度条在动作开始的回调里调用：这次播放是它自动触发的，加给它的进度不能再引出下一次。</summary>
+        internal void MarkAutoPlayed(UIActionProgressBar progressBar) => _progressSource.autoPlayBar = progressBar;
         // 当前正在播放的 动画数据
         private AnimData _animDataCurrent;
         // 顺序播放时，当前的 动画动作索引
@@ -1472,7 +1485,7 @@ namespace Ale.AnimSimulatorSystem
                Time.time - _animActionStartTime >= playAnimActionIntervalTime;
 
         /// <summary>
-        /// 进度条要自动触发时，是否得再等等：还不能起播、正等玩家挑动作，或手上的动作没做完。
+        /// 进度条要自动触发时，是否得再等等：还不能起播、角色正隐藏着、正等玩家挑动作，或手上的动作没做完。
         /// <para>不会自己结束的不算没做完，否则永远等不到：循环的点击动作，以及不是玩家按下的拖拽、旋转、按压（没有人松手）。
         /// 其中按压会自己按到底，生效之前仍算没做完；轨道再也拿不回来的除外。</para>
         /// </summary>
@@ -1481,7 +1494,7 @@ namespace Ale.AnimSimulatorSystem
             get
             {
                 // 角色刚出现、还没应用初始状态时起播，会被随后应用的初始状态盖掉
-                if (!CanStartAnimAction() || _isSelecting || animator && !animator.IsInitComplete) return true;
+                if (!CanStartAnimAction() || _isSelecting || animator && (!animator.IsInitComplete || animator.IsHiding)) return true;
                 if (_animActionCurrent == null) return false;
                 switch (_animActionCurrent.actionOperationType)
                 {
@@ -1522,7 +1535,7 @@ namespace Ale.AnimSimulatorSystem
 
             // 要赶在停旧动作之前记：它的完成回调里可能读档，那样触发本动作的代价不会算进新存档，收益也不能算
             var manager = AnimSimulatorManager.Instance;
-            int loadVersion = manager ? manager.LoadVersion : 0;
+            var progressSource = new ProgressSource { loadVersion = manager ? manager.LoadVersion : 0 };
 
             // 立即停止 当前正在播放的 动画动作。
             if (_animActionCurrent != null)
@@ -1548,7 +1561,7 @@ namespace Ale.AnimSimulatorSystem
             _dragPressWorldPos = null;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 
-            _animActionLoadVersion = loadVersion;
+            _progressSource = progressSource;
             // 记录 当前正在播放的 动画数据
             _animDataCurrent = new AnimData
             (
@@ -1630,7 +1643,7 @@ namespace Ale.AnimSimulatorSystem
             // 点击一次加满。要赶在上面的回调（进度条在那里扣进度、记次数）之后：外部可能在升级时存档，
             // 先加后扣的话，存下的是经验已到手、代价还没付。回调里动作可能已被停掉，所以认这次的 animAction
             if (animAction.actionOperationType == EAnimActionOperationType.Click)
-                ModifyProgressBarsValue(animAction, loadVersion, 1f);
+                ModifyProgressBarsValue(animAction, progressSource, 1f);
 
             var animData = _animDataCurrent;
             OnAnimActionStarted?.Invoke(this, animAction);
@@ -1874,6 +1887,19 @@ namespace Ale.AnimSimulatorSystem
             return animActionList;
         }
 
+        /// <summary>按指定的选择类型，现在有没有能播的动作：随机的还要排除次数用完的。</summary>
+        internal bool HasPlayableAnimAction(EAnimActionSelectType selectType)
+        {
+            var candidates = GetAnimActionsMeetConditions();
+            return selectType == EAnimActionSelectType.Random ? candidates.Exists(x => !IsRandomLimitReached(x)) : candidates.Count > 0;
+        }
+
+        // 是否已达随机播放次数上限（0 表示不限制）
+        private bool IsRandomLimitReached(AnimAction animAction)
+            => animAction.randomTypePlayLimit > 0 &&
+               _animActionRandomPlayCountMap.TryGetValue(animAction, out int playedCount) &&
+               playedCount >= animAction.randomTypePlayLimit;
+
         /// <summary>
         /// 从候选动作中 按随机权重 选择一个。
         /// 排除 已达随机播放次数上限（randomTypePlayLimit）的动作；按 randomTypeWeight 加权抽样。
@@ -1890,13 +1916,7 @@ namespace Ale.AnimSimulatorSystem
             var weights = new List<int>();
             foreach (var candidate in candidates)
             {
-                if (candidate == null) continue;
-                // 检查 随机播放次数限制（0 表示不限制）
-                if (candidate.randomTypePlayLimit > 0)
-                {
-                    _animActionRandomPlayCountMap.TryGetValue(candidate, out int playedCount);
-                    if (playedCount >= candidate.randomTypePlayLimit) continue;
-                }
+                if (candidate == null || IsRandomLimitReached(candidate)) continue;
                 // 权重最小为 0
                 int weight = Mathf.Max(0, candidate.randomTypeWeight);
                 picks.Add(candidate);
@@ -1967,9 +1987,9 @@ namespace Ale.AnimSimulatorSystem
         /// 修改 进度条的值
         /// </summary>
         /// <param name="animAction">按哪条动作的配置修改。</param>
-        /// <param name="loadVersion">该动作起播时的 <see cref="AnimSimulatorManager.LoadVersion"/>。</param>
+        /// <param name="progressSource">那次播放的来历。</param>
         /// <param name="progressValueModify">进度值的修改差值。</param>
-        private void ModifyProgressBarsValue(AnimAction animAction, int loadVersion, float progressValueModify)
+        private void ModifyProgressBarsValue(AnimAction animAction, ProgressSource progressSource, float progressValueModify)
         {
             // 动作已被停止时 _animActionCurrent 为 null（StopAnimActionImmediate 会清掉它），
             // 而本方法有从协程与回调里调用的路径，两者未必与停止同帧。
@@ -1985,11 +2005,11 @@ namespace Ale.AnimSimulatorSystem
             foreach (var progressBarConfig in animAction.progressBarConfigs)
             {
                 // 逐条都要看：加上一条时外部可能就在回调里读了档
-                if (loadVersion != manager.LoadVersion) return;
+                if (progressSource.loadVersion != manager.LoadVersion) return;
                 // 计算 本次变化值。变化值可以是负数。
                 float valueModify = progressBarConfig.progressModifyValue * Mathf.Abs(progressValueModify);
                 // 应用 进度变化值
-                manager.ModifyProgressBars(progressBarConfig.progressName, valueModify);
+                manager.ModifyProgressBars(progressBarConfig.progressName, valueModify, progressSource.autoPlayBar);
             }
         }
         #endregion

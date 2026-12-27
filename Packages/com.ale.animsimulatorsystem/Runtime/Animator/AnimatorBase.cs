@@ -1179,6 +1179,7 @@ namespace Ale.AnimSimulatorSystem
 
         // 是否正被 HideRenderers 隐藏着
         private bool _isHiding;
+        internal bool IsHiding => _isHiding;
 
         // 隐藏期间新加入的状态要用的渲染器：等恢复时再淡入并播放
         private readonly HashSet<Component> _waitingRenderers = new HashSet<Component>();

@@ -1244,7 +1244,7 @@ namespace Ale.AnimSimulatorSystem
         // 已就「查无此播放器」告警过的名称。进度条每帧都会来问，同名只报一次
         private readonly HashSet<string> _unknownPlayerNameWarned = new HashSet<string>();
 
-        /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。</summary>
+        /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场、没隐藏且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。</summary>
         internal bool CanAutoPlay(string animActionPlayerName, out AnimActionPlayer animActionPlayer)
         {
             animActionPlayerName ??= string.Empty; // 用代码建的配置可能没填
@@ -1515,7 +1515,10 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         /// <param name="progressName"></param>
         /// <param name="valueModify">变化的进度值。不是进度的百分比。</param>
-        public void ModifyProgressBars(string progressName, float valueModify)
+        public void ModifyProgressBars(string progressName, float valueModify) => ModifyProgressBars(progressName, valueModify, null);
+
+        /// <summary>同上。<paramref name="autoPlayBar"/>：这份进度由它自动触发的动作加来，不是的为 <c>null</c>。</summary>
+        internal void ModifyProgressBars(string progressName, float valueModify, UIActionProgressBar autoPlayBar)
         {
             // 获取 进度条实例
             if (!_progressBarInstanceDic.TryGetValue(progressName, out var progressBarInstance))
@@ -1531,7 +1534,8 @@ namespace Ale.AnimSimulatorSystem
             }
 
             // 修改 进度值
-            progressBarInstance.ModifyProgressValue(valueModify);
+            if (autoPlayBar && progressBarInstance == autoPlayBar) autoPlayBar.ModifyProgressValueByAutoPlayed(valueModify);
+            else progressBarInstance.ModifyProgressValue(valueModify);
         }
 
         // 补判悬停，驱动 动作进度条 的自动触发。没在运行时先等着，开始后补上

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -58,8 +59,29 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>修改 进度值。条件不满足期间不增加；消耗不受影响。</summary>
         public override void ModifyProgressValue(float valueModify)
         {
+            // 先取出再清掉：随后的通知里，外部可能接着改本进度条，那不是动作自己改的
+            bool isByAutoPlayed = _isModifiedByAutoPlayed;
+            _isModifiedByAutoPlayed = false;
             if (valueModify > 0f && !_isAvailable) return;
+            // 拖到头还按着晃光标时，会一直以 0 来改，不算改过
+            if (!isByAutoPlayed && valueModify != 0f) _isModifiedByOthers = true;
             base.ModifyProgressValue(valueModify);
+        }
+
+        /// <summary>修改 进度值。由本进度条自动触发的动作自己来改时用。</summary>
+        internal void ModifyProgressValueByAutoPlayed(float valueModify)
+        {
+            _isModifiedByAutoPlayed = true;
+            ModifyProgressValue(valueModify);
+        }
+
+        /// <summary>触发自动触发的动作的事件。外部在事件里改的进度（例如「生效」时发奖励）也算动作自己的，免得每播一次又引出一次。</summary>
+        internal void RaiseByAutoPlayed(Action raiseEvent)
+        {
+            bool isModifiedByOthers = _isModifiedByOthers;
+            int loadVersion = _loadVersion;
+            raiseEvent();
+            if (loadVersion == _loadVersion) _isModifiedByOthers = isModifiedByOthers;
         }
         #endregion
         
@@ -119,7 +141,7 @@ namespace Ale.AnimSimulatorSystem
                     actionPlayedCounts != null && i < actionPlayedCounts.Count ? Mathf.Max(0, actionPlayedCounts[i]) : 0;
 
             _loadVersion++;
-            _isAutoPlayPending = true;
+            _isAutoPlayPending = _isModifiedByOthers = true;
             _autoPlayRetryTime = 0f;
         }
 
@@ -164,17 +186,25 @@ namespace Ale.AnimSimulatorSystem
         #region 自动触发
         // 起播失败后隔多久才能再试（秒）。进度可能逐帧在涨，动画名写错时不隔开会每帧警告一条
         private const float AutoPlayRetryInterval = 1f;
+        // 进度比上次触发前少了这么多才算减少。边播边加的是逐帧累加，加回同样多也会差一点
+        private const float AutoPlayDecreaseMin = 0.05f;
 
         // 进度变过，还没试过自动触发
         private bool _isAutoPlayPending;
         // 早于此时刻不再试
         private float _autoPlayRetryTime;
-        // 要自动触发、动作却全锁着的播放器。条件变化时清空，换了播放器也对不上，那时再判定
+        // 上次自动触发、还没消耗时的进度
+        private float _autoPlayProgressPrev;
+        // 从那以后，进度有没有被别处改过：玩家做的动作、按钮、读档、外部代码等，自动触发的动作自己改的不算
+        private bool _isModifiedByOthers;
+        // 正由自动触发的动作修改进度
+        private bool _isModifiedByAutoPlayed;
+        // 要自动触发、却没有动作能播（全锁着，或次数用完了）的播放器。条件变化时清空，换了播放器也对不上，那时再判定
         private AnimActionPlayer _autoPlayLockedPlayer;
 
         /// <summary>
         /// 自动触发。由管理器每帧调用——本物体可能是隐藏的，自己的 Update 不会执行。
-        /// <para>够门槛而播放器正忙、不在场，或动作全锁着时一直等着；试过一次没播成的，等进度再变才重试。</para>
+        /// <para>够门槛而播放器正忙、不在场，或没有动作能播时一直等着；试过一次没播成的，等进度再变才重试。</para>
         /// </summary>
         internal void TickAutoPlay(AnimSimulatorManager manager)
         {
@@ -186,9 +216,9 @@ namespace Ale.AnimSimulatorSystem
             if (canPlay)
             {
                 if (!manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out animActionPlayer)) return;
-                // 全锁着的不逐帧判定
+                // 没有能播的不逐帧判定
                 if (animActionPlayer == _autoPlayLockedPlayer) return;
-                if (animActionPlayer.GetAnimActionsMeetConditions().Count == 0)
+                if (!animActionPlayer.HasPlayableAnimAction(ResolveSelectType(actionPlayConfig)))
                 {
                     _autoPlayLockedPlayer = animActionPlayer;
                     return;
@@ -197,14 +227,15 @@ namespace Ale.AnimSimulatorSystem
 
             _isAutoPlayPending = false;
             if (!canPlay) return;
+            // 上次触发后没人动过进度，它却没有减少（消耗配成 0，或动作自己又加回来了）：不接着触发，否则会没完没了地连播
+            if (!_isModifiedByOthers && ProgressValueCurrent > _autoPlayProgressPrev - AutoPlayDecreaseMin) return;
 
             // 播成时在开始回调里清零
             _autoPlayRetryTime = Time.time + AutoPlayRetryInterval;
-            float progressValuePrev = ProgressValueCurrent;
             int loadVersion = _loadVersion;
             PlayAnimAction(actionPlayConfig);
-            // 进度没有减少（消耗配成 0，或动作又加回来了）时不接着触发，否则会没完没了地连播
-            if (loadVersion == _loadVersion && ProgressValueCurrent >= progressValuePrev) _isAutoPlayPending = false;
+            // 起播当场改的都算这个动作的，理由同 RaiseByAutoPlayed
+            if (loadVersion == _loadVersion && _autoPlayRetryTime <= 0f) _isModifiedByOthers = false;
             // 没播成，而且被顶掉的动作在完成回调里结束了模拟器，或换了角色：留到重新开始、新角色出现后
             if (_autoPlayRetryTime > 0f && !(manager.IsAnimSimulatorStarted && animActionPlayer && animActionPlayer.isActiveAndEnabled))
                 _isAutoPlayPending = true;
@@ -286,6 +317,13 @@ namespace Ale.AnimSimulatorSystem
             return false;
         }
         
+        // 实际使用的选择类型。自动触发时没有人来挑，「选择」改为随机
+        private static EAnimActionSelectType ResolveSelectType(ActionPlayConfig actionPlayConfig)
+            => actionPlayConfig.animActionPlayType == EAnimActionPlayType.Auto &&
+               actionPlayConfig.animActionSelectType == EAnimActionSelectType.Select
+                ? EAnimActionSelectType.Random
+                : actionPlayConfig.animActionSelectType;
+
         /// <summary>
         /// 播放 动画动作
         /// </summary>
@@ -304,30 +342,16 @@ namespace Ale.AnimSimulatorSystem
                     return;
                 }
 
-                // 获取 选择类型
-                EAnimActionSelectType actionSelectType = actionPlayConfig.animActionSelectType;
-
-                // 判断 播放类型
-                switch (actionPlayConfig.animActionPlayType)
-                {
-                    case EAnimActionPlayType.Auto:
-                        // Auto自动 模式下，选择类型不能是 手动选择。
-                        if (actionPlayConfig.animActionSelectType == EAnimActionSelectType.Select)
-                            // 强制改为 随机选择
-                            actionSelectType = EAnimActionSelectType.Random;
-                        break;
-                    case EAnimActionPlayType.Manual:
-                        // 将AnimActionPlayer移动到鼠标的位置。
-                        manager.MoveAnimActionPlayerToCursor(actionPlayConfig.actionPlayerName);
-                        break;
-                }
+                // 手动播放 将AnimActionPlayer移动到鼠标的位置。
+                if (actionPlayConfig.animActionPlayType == EAnimActionPlayType.Manual)
+                    manager.MoveAnimActionPlayerToCursor(actionPlayConfig.actionPlayerName);
 
                 int loadVersion = _loadVersion;
                 // 自动播放动作
                 manager.PlayAnimActionPlayerByType
                 (
                     actionPlayConfig.actionPlayerName,
-                    actionSelectType,
+                    ResolveSelectType(actionPlayConfig),
                     (animActionPlayer) =>
                     {
                         if (!animActionPlayer)
@@ -340,6 +364,11 @@ namespace Ale.AnimSimulatorSystem
                         if (loadVersion != _loadVersion) return;
 
                         _autoPlayRetryTime = 0f;
+                        if (actionPlayConfig.animActionPlayType == EAnimActionPlayType.Auto)
+                        {
+                            animActionPlayer.MarkAutoPlayed(this);
+                            _autoPlayProgressPrev = ProgressValueCurrent;
+                        }
                         // 累计 播放次数。要赶在消耗之前：消耗会发出通知，外部可能就在那时存档
                         if (!_dicActionPlayCounter.TryAdd(actionPlayConfig, 1))
                             _dicActionPlayCounter[actionPlayConfig] += 1;

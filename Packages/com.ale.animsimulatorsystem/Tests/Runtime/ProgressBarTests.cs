@@ -614,6 +614,258 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect; }
         }
 
+        // 会给 exp 加进度的动作。按压的边按边加，点击的起播时一次加完
+        private static AnimAction Refill(string animName, EAnimActionOperationType type, float value, bool isLoop = false)
+        {
+            var action = Action(animName, type);
+            action.isLoop = isLoop;
+            action.pressModeAnimPressSpeed = 10f;
+            action.progressBarConfigs = new[]
+                { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = value } };
+            return action;
+        }
+
+        // 动作给自己这条加的不少于消耗：喂一次只播一次，扣完还够门槛的也一样；之后别处再加，才有下一次
+        [UnityTest]
+        public IEnumerator Auto_RefillsAllCost_PlaysOncePerFeed(
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(false, true)] bool isLoop, [Values(50f, 60f)] float refill, [Values(60f, 200f)] float feed)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Refill("auto", type, refill, isLoop));
+
+            _manager.ModifyProgressBars("exp", feed);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(feed - 50f + refill, Value("exp"), 0.01f);
+
+            _manager.ModifyProgressBars("exp", 1f);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        // 播放期间别处加的又够一次：做完再播一次，只多一次
+        [UnityTest]
+        public IEnumerator Auto_RefillsAllCost_FedWhilePlaying_PlaysAgain(
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var action = Refill("auto", type, 60f);
+            action.pressModeAnimPressSpeed = 1f;
+            CreatePlayer(action);
+            _animator.Duration = 1f;
+
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 0);
+            yield return Frames(3);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return Frames(3);
+            Assert.AreEqual(1, _started.Count, "不打断");
+            yield return new WaitForSeconds(2.8f);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(140f, Value("exp"), 0.01f);
+        }
+
+        // 只加回一部分的照常接着播，直到不够门槛：120 → 100 → 80 → 60 → 40。扣完不够、靠自己加回来才够的也算
+        [UnityTest]
+        public IEnumerator Auto_RefillsPartOfCost_ContinuesUntilNotEnough(
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Refill("auto", type, 30f));
+
+            _manager.ModifyProgressBars("exp", 120f);
+            yield return new WaitForSeconds(1.2f);
+            Assert.AreEqual(4, _started.Count);
+            Assert.AreEqual(40f, Value("exp"), 0.01f);
+        }
+
+        // 同一条动作由玩家来做，加的进度算别处的
+        [UnityTest]
+        public IEnumerator Auto_RefillsAllCost_PlayerDoesSameAction_PlaysAgain()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var press = Refill("press", EAnimActionOperationType.Press, 60f);
+            press.pressModeAnimReleaseSpeed = 10f;
+            press.pressModeAnimActionStopDelay = 0f;
+            var player = CreatePlayer(press);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.5f);
+
+            PlayBusy(player, press);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(2, _started.Count, "按着不放时不抢");
+            player.OnLeftClickUp(Vector3.zero);
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(3, _started.Count);
+        }
+
+        // 外部在动作「开始」或「生效」的事件里把进度补满，与动作自己加的一样对待，免得没完没了
+        [UnityTest]
+        public IEnumerator Auto_RefilledInEvent_PlaysOnce([Values(false, true)] bool isTakeEffect,
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Refill("auto", type, 0f));
+            Action<AnimActionPlayer, AnimAction> refill = (_, __) => _manager.ModifyProgressBars("exp", 60f);
+            if (isTakeEffect) AnimActionPlayer.OnAnimActionTakeEffect += refill;
+            else AnimActionPlayer.OnAnimActionStarted += refill;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return new WaitForSeconds(0.6f);
+                Assert.AreEqual(1, _started.Count);
+                Assert.AreEqual(70f, Value("exp"));
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= refill;
+                AnimActionPlayer.OnAnimActionStarted -= refill;
+            }
+        }
+
+        // 别处来改、改的却是 0（拖到头还按着晃光标）：不算改过
+        [UnityTest]
+        public IEnumerator Auto_RefillsAllCost_ModifiedByZero_StaysOnce()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Refill("auto", EAnimActionOperationType.Click, 60f));
+            _manager.ModifyProgressBars("exp", 60f);
+            for (float end = Time.time + 0.6f; Time.time < end;)
+            {
+                yield return null;
+                _manager.ModifyProgressBars("exp", 0f);
+            }
+            Assert.AreEqual(1, _started.Count);
+        }
+
+        // 读档算别处：读回来的进度够门槛就播一次，与读档前播到哪无关
+        [UnityTest]
+        public IEnumerator Auto_RefillsAllCost_LoadData_PlaysAgainOnce()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Refill("press", EAnimActionOperationType.Press, 60f));
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(1, _started.Count);
+
+            _manager.LoadData(_manager.SaveData());
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(80f, Value("exp"), 0.01f);
+        }
+
+        // 带结算的拖拽松手后自动补完，把进度加到了门槛：先生效、做完，再轮到自动触发，只播一次
+        [UnityTest]
+        public IEnumerator Auto_ReachedByDragSettle_PlaysOnceAfterIt()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Refill("auto", EAnimActionOperationType.Press, 60f));
+            var drag = Refill("drag", EAnimActionOperationType.Drag, 60f);
+            drag.dampingTime = 0f;
+            drag.dragSettleThreshold = 0.5f;
+            drag.dragSettleOnRelease = true;
+            drag.dragSettleSpeed = 5f;
+            var log = new List<string>();
+            Action<AnimActionPlayer, AnimAction> onStart = (_, action) => log.Add("start " + action.animName);
+            Action<AnimActionPlayer, AnimAction> onTakeEffect = (_, action) => log.Add("effect " + action.animName);
+            AnimActionPlayer.OnAnimActionStarted += onStart;
+            AnimActionPlayer.OnAnimActionTakeEffect += onTakeEffect;
+            try
+            {
+                PlayBusy(player, drag);
+                player.OnDragMoveWS(Vector3.up * (drag.actionRange * 0.35f), Vector3.zero);
+                player.OnLeftClickUp(Vector3.zero);
+                yield return new WaitForSeconds(0.8f);
+                CollectionAssert.AreEqual(new[] { "start drag", "effect drag", "start auto", "effect auto" }, log);
+                Assert.AreEqual(70f, Value("exp"), 0.01f);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionStarted -= onStart;
+                AnimActionPlayer.OnAnimActionTakeEffect -= onTakeEffect;
+            }
+        }
+
+        // 顺带数条件判定了几次
+        private sealed class CountingSource : IAnimSimConditionSource
+        {
+            public int Count;
+            public float Gate;
+            public bool TryGetLevel(string progressName, out int level) { level = 0; return true; }
+            public bool TryGetProgressValue(string progressName, out float value) { Count++; value = Gate; return true; }
+        }
+
+        // 随机动作里没锁的次数用完、另一条还锁着：解锁就触发。都用完后不再触发，也不逐帧判定
+        [UnityTest]
+        public IEnumerator Auto_RandomLimitUsedUp_PlaysWhenOtherUnlocked(
+            [Values(EAnimActionSelectType.Random, EAnimActionSelectType.Select)] EAnimActionSelectType selectType)
+        {
+            var play = Play(EAnimActionPlayType.Auto);
+            play.animActionSelectType = selectType; // 自动触发时「选择」按随机算
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", play) };
+            CreateManager();
+            var source = new CountingSource();
+            _manager.RegisterConditionService<IAnimSimConditionSource>(source);
+            var free = Action("free");
+            var locked = LockedAction("locked", "gate", 10f);
+            free.randomTypePlayLimit = locked.randomTypePlayLimit = 1;
+            CreatePlayer(free, locked);
+
+            _manager.ModifyProgressBars("exp", 200f);
+            yield return new WaitForSeconds(1.5f);
+            CollectionAssert.AreEqual(new[] { "free" }, _started);
+            Assert.AreEqual(150f, Value("exp"));
+
+            source.Gate = 10f;
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.AreEqual(new[] { "free", "locked" }, _started);
+            Assert.AreEqual(100f, Value("exp"));
+
+            int count = source.Count;
+            yield return Frames(20);
+            Assert.AreEqual(count, source.Count, "没有能播的时不逐帧判定");
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+            _manager.ModifyProgressBars("exp", 10f);
+            yield return new WaitForSeconds(1.2f);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(110f, Value("exp"));
+        }
+
+        // 只淡出角色、模拟器没停：看不见时不播也不扣，恢复显示后补一次
+        [UnityTest]
+        public IEnumerator Auto_ActorFadedOut_WaitsUntilFadedIn()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Action("auto"));
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", _animator);
+            yield return Frames(2);
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.1f);
+
+            actor.FadeOut();
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(100f, Value("exp"));
+
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.6f);
+            CollectionAssert.AreEqual(new[] { "auto" }, _started);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
         #endregion
 
         [Test]
