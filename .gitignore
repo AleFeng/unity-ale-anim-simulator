@@ -115,3 +115,6 @@ InitTestScene*.unity*
 # Custom user ignore rules
 /[Aa]ssets/[Pp]luginsIgnore/*
 /[Aa]ssets/[Pp]luginsIgnore.meta
+
+# 开发计划、归档、验收清单等开发文档，只留在本机
+/Docs/AnimSimulator/
