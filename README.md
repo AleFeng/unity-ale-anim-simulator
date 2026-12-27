@@ -68,7 +68,7 @@ Spine 与 Live2D 只负责把动画**播出来**，而「玩家摸一下角色�
 | 特性 | 描述 |
 | --- | --- |
 | 三后端并存 | **Spine、Live2D 与 Unity 自带动画可在同一工程内同时启用**，用哪个由角色预制体上挂 `SpineAnimator`、`Live2DAnimator` 还是 `UnityAnimator` 决定。后端无关的机制（状态机、轨道播放栈、计时、皮肤名册、淡入淡出）都在抽象基类 `AnimatorBase` 里，上层的 `AnimActor` / `AnimActionPlayer` 对具体后端无感。 |
-| 四种光标操作 | **点击 / 拖拽 / 旋转 / 按压**。后三种把光标的位移、角度、按压时长换算成动画播放进度（可配交互范围、方向、阻尼、旋转角度范围、按压涨落速度）。 |
+| 四种光标操作 | **点击 / 拖拽 / 旋转 / 按压**。后三种把光标的位移、角度、按压时长换算成动画播放进度（可配交互范围、方向、阻尼、旋转角度范围、按压涨落速度）。拖拽还可以设结算阈值：过线自动补完，没过弹回（2.16.0 起）。 |
 | 操作提示动画 | 按下动作时按其操作类型播**一次**手指提示（2.7.0 起），**方向跟随动作已有的配置**——拖拽箭头按 `Action Direction` 摆角度，旋转按 `Is Anti Clockwise` 决定顺 / 逆时针。进度条驱动的自动播放不提示。 |
 | UI 显示配置 | 画面右下角一个眼睛按钮，点开可逐项配置 **UI / 操作点 / 操作提示**的显示开关与透明度（2.8.0 起），设置存 `PlayerPrefs`。关掉 UI 后**点击屏幕任意处即可恢复**，那一次点击不会派发给角色。 |
 | 三类动作播放器 | `Operate`（悬停铺开列表，玩家滚动挑一条）/ `Random`（**只淡入点击提示，点击时按权重随机抽一条**）/ `ProgressBar`（不接受点击，由进度条驱动）。 |
@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 这样装的是 `main` 的最新提交。**要固定版本，把 `#<tag>` 加在整条 URL 的最末尾**（必须在 `?path=` 之后）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.15.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.16.0
 ```
 
 可用的 tag 见 [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases)。

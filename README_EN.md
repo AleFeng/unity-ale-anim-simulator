@@ -68,7 +68,7 @@ Spine and Live2D only **play** the animation. An interaction such as "the player
 | Feature | Description |
 | --- | --- |
 | Three backends side by side | **Spine, Live2D and Unity's own animation can be enabled in the same project at once**; which one is used is decided by whether the actor prefab carries a `SpineAnimator`, a `Live2DAnimator` or a `UnityAnimator`. Everything backend-independent (state machine, track playback stack, timing, skin roster, fades) lives in the abstract base class `AnimatorBase`, and the upper layers `AnimActor` / `AnimActionPlayer` are unaware of the concrete backend. |
-| Four cursor operations | **Click / Drag / Rotate / Press**. The last three convert cursor displacement, angle and press duration into animation playback progress (interaction range, direction, damping, rotation angle range and press rise/fall speed are configurable). |
+| Four cursor operations | **Click / Drag / Rotate / Press**. The last three convert cursor displacement, angle and press duration into animation playback progress (interaction range, direction, damping, rotation angle range and press rise/fall speed are configurable). Drags can also settle (since 2.16.0): past a threshold they complete by themselves, otherwise they spring back. |
 | Operation tip animation | When an action is pressed, a finger tip matching its operation type plays **once** (since 2.7.0), and **its direction follows the configuration the action already has** —— the drag arrow is angled by `Action Direction`, and rotation picks clockwise or anticlockwise from `Is Anti Clockwise`. Playback driven by a progress bar shows no tip. |
 | UI display settings | An eye button at the bottom right of the screen opens per-item visibility switches and opacity for **UI / interaction points / operation tips** (since 2.8.0), saved in `PlayerPrefs`. With the UI turned off, **clicking anywhere on the screen brings it back**, and that click is not passed on to the actor. |
 | Three kinds of action player | `Operate` (hover unfolds the list, the player scrolls and picks one) / `Random` (**only fades in the click tip; a click draws one at random by weight**) / `ProgressBar` (does not accept clicks, driven by a progress bar). |
@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 This installs the latest commit of `main`. **To pin a version, add `#<tag>` at the very end of the whole URL** (it must come after `?path=`):
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.15.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.16.0
 ```
 
 For the available tags see [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases).

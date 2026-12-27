@@ -978,23 +978,36 @@ namespace Ale.AnimSimulatorSystem
                     var playerClicked = _animActionPlayerHover;
                     bool isCompleted = false; // 完成回调是否已经来过
                     // 通知模块开始拖拽
-                    bool isPlaySuccess = playerClicked.OnLeftClickDown
-                    (
-                        _cursorWorldPos, 
-                        (animActionPlayer) =>
-                        {
-                            // 动作完成后的回调
-                            isCompleted = true;
-                            // 清除 当前正在播放的模块
-                            if (_animActionPlayerPlayingList.Contains(animActionPlayer))
-                                _animActionPlayerPlayingList.Remove(animActionPlayer);
-                            // 淡入 动画动作列表。
-                            FadeAnimActionList(animActionPlayer, true);
-                            // 仍然是当前悬停的模块时，打开列表
-                            if (_animActionPlayerHover == animActionPlayer)
-                                OpenCloseAnimActionList(_animActionPlayerHover, true);
-                        }
-                    );
+                    var actionPrev = playerClicked.AnimActionCurrent;
+                    bool isPlaySuccess;
+                    try
+                    {
+                        isPlaySuccess = playerClicked.OnLeftClickDown
+                        (
+                            _cursorWorldPos, 
+                            (animActionPlayer) =>
+                            {
+                                // 动作完成后的回调
+                                isCompleted = true;
+                                // 清除 当前正在播放的模块
+                                if (_animActionPlayerPlayingList.Contains(animActionPlayer))
+                                    _animActionPlayerPlayingList.Remove(animActionPlayer);
+                                // 淡入 动画动作列表。
+                                FadeAnimActionList(animActionPlayer, true);
+                                // 仍然是当前悬停的模块时，打开列表
+                                if (_animActionPlayerHover == animActionPlayer)
+                                    OpenCloseAnimActionList(_animActionPlayerHover, true);
+                            }
+                        );
+                    }
+                    catch
+                    {
+                        // 起播的外部回调里抛了异常，动作可能已经播起来了：照样记下，否则松手时没人通知它。
+                        // 不进「正在播放」列表：播的可能已经换了一条，做完不会通知这里，就摘不掉了
+                        if (_isLeftClickDown && playerClicked && playerClicked.AnimActionCurrent != null && playerClicked.AnimActionCurrent != actionPrev)
+                            _animActionPlayerReplaced = playerClicked;
+                        throw;
+                    }
                     
                     // 若动作播放成功，且还在播：起播触发的外部事件里可能已经停掉它，或结束了模拟器
                     bool isStillPlaying = isPlaySuccess && playerClicked && playerClicked.AnimActionCurrent != null;
@@ -1031,9 +1044,7 @@ namespace Ale.AnimSimulatorSystem
                 {
                     foreach (var animActionPlayer in animActionPlayers)
                         if (animActionPlayer) animActionPlayer.OnLeftClickUp(_cursorWorldPos);
-                    // 通知 悬停的模块（若不是 正在播放的模块）
-                    if (_animActionPlayerHover && _animActionPlayerPlayingList.Contains(_animActionPlayerHover) == false)
-                        _animActionPlayerHover.OnLeftClickUp(_cursorWorldPos);
+                    // 只通知玩家自己按下的。悬停的那个可能正播着自动触发的动作，不能替它松手
                 }
                 
                 // 结束拖拽

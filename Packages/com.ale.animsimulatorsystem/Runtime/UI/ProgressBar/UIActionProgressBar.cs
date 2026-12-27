@@ -80,8 +80,9 @@ namespace Ale.AnimSimulatorSystem
         {
             bool isModifiedByOthers = _isModifiedByOthers;
             int loadVersion = _loadVersion;
-            raiseEvent();
-            if (loadVersion == _loadVersion) _isModifiedByOthers = isModifiedByOthers;
+            // 订阅者抛异常时也要还原，否则每播一次又引出一次
+            try { raiseEvent(); }
+            finally { if (loadVersion == _loadVersion) _isModifiedByOthers = isModifiedByOthers; }
         }
         #endregion
         
@@ -116,6 +117,8 @@ namespace Ale.AnimSimulatorSystem
             // 初始化 进度值与最大值（使 progressValueMax 生效）
             float max = Mathf.Max(1f, _actionProgressBarConfig.progressValueMax);
             InitProgressValue(progressValue, max);
+            // 外部也会用本方法直接写进度，与读档一样：算别处改的，够门槛就触发。管理器建进度条时传的是 0
+            if (progressValue > 0) _isAutoPlayPending = _isModifiedByOthers = true;
 
             // 订阅放在这里而不是 Awake：管理器初始化时 Canvas 是隐藏的，Awake 不会执行；
             // 条件不满足又会把本物体隐藏，Awake 就永远等不到，进度条再也不会出现。
@@ -186,14 +189,14 @@ namespace Ale.AnimSimulatorSystem
         #region 自动触发
         // 起播失败后隔多久才能再试（秒）。进度可能逐帧在涨，动画名写错时不隔开会每帧警告一条
         private const float AutoPlayRetryInterval = 1f;
-        // 进度比上次触发前少了这么多才算减少。边播边加的是逐帧累加，加回同样多也会差一点
+        // 进度比上次触发前少了这么多才算减少。边播边加的是逐帧累加，加回同样多也会差一点。消耗很小的，按消耗的一半算
         private const float AutoPlayDecreaseMin = 0.05f;
 
         // 进度变过，还没试过自动触发
         private bool _isAutoPlayPending;
         // 早于此时刻不再试
         private float _autoPlayRetryTime;
-        // 上次自动触发、还没消耗时的进度
+        // 进度低于它，才算比上次自动触发前少了
         private float _autoPlayProgressPrev;
         // 从那以后，进度有没有被别处改过：玩家做的动作、按钮、读档、外部代码等，自动触发的动作自己改的不算
         private bool _isModifiedByOthers;
@@ -228,7 +231,7 @@ namespace Ale.AnimSimulatorSystem
             _isAutoPlayPending = false;
             if (!canPlay) return;
             // 上次触发后没人动过进度，它却没有减少（消耗配成 0，或动作自己又加回来了）：不接着触发，否则会没完没了地连播
-            if (!_isModifiedByOthers && ProgressValueCurrent > _autoPlayProgressPrev - AutoPlayDecreaseMin) return;
+            if (!_isModifiedByOthers && ProgressValueCurrent >= _autoPlayProgressPrev) return;
 
             // 播成时在开始回调里清零
             _autoPlayRetryTime = Time.time + AutoPlayRetryInterval;
@@ -367,7 +370,7 @@ namespace Ale.AnimSimulatorSystem
                         if (actionPlayConfig.animActionPlayType == EAnimActionPlayType.Auto)
                         {
                             animActionPlayer.MarkAutoPlayed(this);
-                            _autoPlayProgressPrev = ProgressValueCurrent;
+                            _autoPlayProgressPrev = ProgressValueCurrent - Mathf.Min(AutoPlayDecreaseMin, actionPlayConfig.progressValueConsumed * 0.5f);
                         }
                         // 累计 播放次数。要赶在消耗之前：消耗会发出通知，外部可能就在那时存档
                         if (!_dicActionPlayCounter.TryAdd(actionPlayConfig, 1))

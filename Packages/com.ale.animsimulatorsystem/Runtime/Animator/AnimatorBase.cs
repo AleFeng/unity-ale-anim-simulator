@@ -420,13 +420,17 @@ namespace Ale.AnimSimulatorSystem
                 if (!_isHiding)
                 {
                     FadeAnimator(true, rendererComp);
+                    // 上一句停掉的动作，可能在完成回调里又换了状态
+                    if (!_listStateCurrent.Contains(state)) return;
                 }
                 else
                 {
+                    // 赶在下一句之前：它停掉的动作可能在完成回调里又换了状态，那时要能撤掉
+                    _waitingRenderers.Add(rendererComp);
                     // 旧状态的淡出收尾会清动画，提前到现在清，免得把之后播的也清掉。透明度照样接着淡
                     if (!_hiddenRenderers.Contains(rendererComp) && _dicRendererFadeHandle.ContainsKey(rendererComp))
                         FadeAnimator(false, rendererComp, clearAnimOnFadeOut: false);
-                    _waitingRenderers.Add(rendererComp);
+                    return;
                 }
             }
 
@@ -664,7 +668,10 @@ namespace Ale.AnimSimulatorSystem
             if (_dicRendererTrackToLoopHandle.TryGetValue(rendererParam, out var dicTrackToHandle))
             {
                 foreach (var kv in dicTrackToHandle)
+                {
                     kv.Value.Kill();
+                    _dicTrackToAnimNameLooping.Remove(kv.Key); // 还没播过第一次的，只有这里记着
+                }
                 dicTrackToHandle.Clear();
             }
         }
@@ -794,12 +801,15 @@ namespace Ale.AnimSimulatorSystem
         internal bool WillAnimContinue(AnimData animData)
         {
             if (animData == null) return false;
-            if (_animStartDelayHandleMap.ContainsKey(animData)) return true;
+            if (IsAnimStartPending(animData)) return true;
             if (!_trackToAnimDataListPlayingMap.TryGetValue(animData.AnimTrack, out var animDataListPlaying)) return false;
 
             int index = animDataListPlaying.LastIndexOf(animData);
             return index >= 0 && animDataListPlaying.FindIndex(index + 1, x => x.isLoop) < 0;
         }
+
+        /// <summary>动画是不是还在等起播延时。</summary>
+        internal bool IsAnimStartPending(AnimData animData) => _animStartDelayHandleMap.ContainsKey(animData);
 
         /// <summary>读取指定轨道上动画的播放进度（0~1）。</summary>
         public float GetAnimProgress(int trackIndex)
@@ -1116,14 +1126,8 @@ namespace Ale.AnimSimulatorSystem
             // 被打断的淡出原本要清动画：当场清掉，免得旧动画留到之后。
             // 赶在取旧句柄之前：清动画会触发后端自己的事件，那里可能又登记了新的一次
             bool isClearing = _clearingRenderers.Remove(rendererParam) && _dicRendererFadeHandle.ContainsKey(rendererParam);
-            if (isClearing && (isFadeIn || !clearAnimOnFadeOut))
-            {
-                ClearRenderer(rendererParam);
-                // 走完的淡出会停用物体，挂在下面的动作播放器随之收尾。被打断的不停用，动画却没了，要替它们收尾
-                if (CanDeactivateRenderer(rendererParam))
-                    foreach (var player in rendererParam.GetComponentsInChildren<AnimActionPlayer>())
-                        player.StopCurrentAnimAction();
-            }
+            bool isInterrupted = isClearing && (isFadeIn || !clearAnimOnFadeOut);
+            if (isInterrupted) ClearRenderer(rendererParam);
 
             if (_dicRendererFadeHandle.TryGetValue(rendererParam, out var handleFadeCur))
             {
@@ -1138,11 +1142,9 @@ namespace Ale.AnimSimulatorSystem
             if (!isFadeIn && clearAnimOnFadeOut) _clearingRenderers.Add(rendererParam);
             _hiddenRenderers.Remove(rendererParam);
             bool isWaiting = isFadeIn && _waitingRenderers.Remove(rendererParam);
-            // 外部直接淡入的，也算恢复显示了
-            bool isHidingEnd = isFadeIn && _isHiding;
-            if (isHidingEnd) _isHiding = false;
-            // 退场后又直接淡入的，不算退场了
-            if (isFadeIn) _isExited = false;
+            // 外部直接淡入的，也算恢复显示了，退场的也不算退场了
+            bool isHidingEnd = isFadeIn && IsHiding;
+            if (isHidingEnd) _isHiding = _isExited = false;
 
             // 如果是淡入，确保对象是激活状态
             if (isFadeIn)
@@ -1180,17 +1182,23 @@ namespace Ale.AnimSimulatorSystem
 
             _dicRendererFadeHandle[rendererParam] = handleFadeNew;
 
-            // 补播隐藏期间加进来的状态。遍历副本：起播会同步触发后端自己的事件，那里可能又增删状态
+            // 走完的淡出会停用物体，挂在下面的动作播放器随之收尾。被打断的不停用，动画却没了，要替它们收尾。
+            // 赶在登记完之后：完成回调里可能又切状态、隐藏或退场，那一次不能被这一次盖掉
+            if (isInterrupted && CanDeactivateRenderer(rendererParam))
+                foreach (var player in rendererParam.GetComponentsInChildren<AnimActionPlayer>())
+                    player.StopCurrentAnimAction();
+
+            // 补播隐藏期间加进来的、以及退场时清掉的状态。遍历副本：起播会同步触发后端自己的事件，那里可能又增删状态
             if (isWaiting)
                 foreach (var state in _listStateCurrent.ToArray())
-                    if (_dicStateData.TryGetValue(state, out var stateData) && stateData.animDatas != null
+                    if (_listStateCurrent.Contains(state) && _dicStateData.TryGetValue(state, out var stateData) && stateData.animDatas != null
                         && ResolveStateRenderer(stateData) == rendererParam)
                         PlayAnimDatas(rendererParam, stateData.animDatas);
 
             // 其他等着的也一起出现，否则再没有谁会放它们出来
             if (isHidingEnd)
                 foreach (var rendererComp in new List<Component>(_waitingRenderers))
-                    if (rendererComp) FadeAnimator(true, rendererComp);
+                    if (rendererComp && !IsHiding && _waitingRenderers.Contains(rendererComp)) FadeAnimator(true, rendererComp);
         }
 
         // 被 HideRenderers 隐藏、等着恢复的渲染器。之后又单独淡入 / 淡出过的不算
@@ -1198,9 +1206,10 @@ namespace Ale.AnimSimulatorSystem
 
         // 是否正被 HideRenderers 隐藏着
         private bool _isHiding;
-        internal bool IsHiding => _isHiding;
+        /// <summary>是否正隐藏着：被 <see cref="HideRenderers"/> 隐藏，或退场后还没有重新使用。</summary>
+        internal bool IsHiding => _isHiding || _isExited;
 
-        // 隐藏期间新加入的状态要用的渲染器：等恢复时再淡入并播放
+        // 隐藏期间新加入的状态、以及退场时清掉动画的状态要用的渲染器：等恢复时再淡入并播放
         private readonly HashSet<Component> _waitingRenderers = new HashSet<Component>();
 
         /// <summary>
@@ -1224,13 +1233,14 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         internal void ShowRenderers()
         {
-            _isHiding = false;
+            _isHiding = _isExited = false;
             _hiddenRenderers.RemoveWhere(x => !x);
             _waitingRenderers.RemoveWhere(x => !x);
             _shownRenderers.RemoveWhere(x => !x);
             var renderers = new HashSet<Component>(_hiddenRenderers);
             renderers.UnionWith(_waitingRenderers); // 两边都有的只能淡入一次，第二次会直接跳到全显
-            if (renderers.Count == 0)
+            bool isRecorded = renderers.Count > 0;
+            if (!isRecorded)
             {
                 if (_shownRenderers.Count > 0) return;
                 foreach (var kv in _dicRendererUsageCount)
@@ -1240,8 +1250,10 @@ namespace Ale.AnimSimulatorSystem
                 if (_dicRendererUsageCount.Count == 0 && !isStateComing) renderers.Add(DefaultRenderer);
             }
 
+            // 淡入时停掉的动作，可能在完成回调里又隐藏、退场，或移除了后面那个的状态
             foreach (var rendererComp in renderers)
-                FadeAnimator(true, rendererComp);
+                if (!IsHiding && (!isRecorded || _hiddenRenderers.Contains(rendererComp) || _waitingRenderers.Contains(rendererComp)))
+                    FadeAnimator(true, rendererComp);
         }
 
         /// <summary>
@@ -1292,15 +1304,21 @@ namespace Ale.AnimSimulatorSystem
             if (_isStateReady) _isExited = true;
             else _statesBeforeStart = new List<string>();
 
+            // 正淡出的也要等它淡完
             var renderers = new HashSet<Component>(_shownRenderers);
-            // 默认渲染器没在显示也算上：淡出的收尾会清掉它的动画。还没 Start 的，只在有东西正淡出时才要等
-            if (_isStateReady || _dicRendererFadeHandle.Count > 0) renderers.Add(DefaultRenderer);
+            renderers.UnionWith(_dicRendererFadeHandle.Keys);
+            // 默认渲染器没在显示也算上：淡出的收尾会清掉它的动画
+            if (_isStateReady) renderers.Add(DefaultRenderer);
             renderers.RemoveWhere(x => !x);
             if (renderers.Count == 0) return false;
 
             // 淡出隐藏
             foreach (var rendererComp in renderers)
+            {
                 FadeAnimator(false, rendererComp);
+                // 动画会随淡出清掉。之后不重新加状态、直接淡入恢复的，到时补播
+                if (_dicRendererUsageCount.TryGetValue(rendererComp, out var count) && count > 0) _waitingRenderers.Add(rendererComp);
+            }
             // 返回延迟时间
             delay = animFadeDuration;
 

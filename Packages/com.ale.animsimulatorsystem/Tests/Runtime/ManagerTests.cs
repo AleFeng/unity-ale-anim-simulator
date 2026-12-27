@@ -1561,6 +1561,85 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(0.5f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
         }
 
+        // 「开始」事件的订阅者抛异常：动作已经起播了，松手照样结束它
+        [UnityTest]
+        public IEnumerator Drag_StartedEventThrows_ReleaseStillEnds()
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("drag", EAnimActionOperationType.Drag));
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => throw new InvalidOperationException("host");
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Assert.Throws<InvalidOperationException>(() => _manager.HandleLeftClick(true)); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.IsNotNull(player.AnimActionCurrent);
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+        }
+
+        // 同上，抛异常之前还换播了另一条：松手后不留记录，列表照样能展开
+        [UnityTest]
+        public IEnumerator Drag_StartedEventReplacesAndThrows_NothingLeft()
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("next", EAnimActionOperationType.Drag));
+            player.SetSelectedAnimAction(Action("drag", EAnimActionOperationType.Drag));
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            Action<AnimActionPlayer, AnimAction> onStarted = (p, a) =>
+            {
+                if (a.animName != "drag") return;
+                p.StopCurrentAnimAction();
+                p.PlayAnimActionByType(EAnimActionSelectType.Order);
+                throw new InvalidOperationException("host");
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Assert.Catch(() => _manager.HandleLeftClick(true)); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            var playing = (List<AnimActionPlayer>)typeof(AnimSimulatorManager)
+                .GetField("_animActionPlayerPlayingList", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager);
+            CollectionAssert.IsEmpty(playing);
+        }
+
+        // 拖过线自动补完，加够了进度又引出自动触发的按压，玩家这时才松手：那条按压不是玩家按的，照样按到底
+        [UnityTest]
+        public IEnumerator Drag_SettledWhileHeld_ReleaseKeepsAutoPlayed()
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var drag = Action("drag", EAnimActionOperationType.Drag);
+            drag.dampingTime = 0f;
+            drag.dragSettleThreshold = 0.3f;
+            drag.dragSettleSpeed = 10f;
+            drag.progressBarConfigs = new[] { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 60f } };
+            var press = Action("press", EAnimActionOperationType.Press);
+            press.pressModeAnimPressSpeed = 3f;
+            var player = CreatePlayer(press);
+            player.SetSelectedAnimAction(drag);
+            var effects = new List<string>();
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, action) => effects.Add(action.animName);
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                yield return null;
+                _manager.StartAnimSimulator();
+                PointAt(Vector3.zero);
+                _manager.HandleLeftClick(true);
+                PointAt(Vector3.up * 0.4f);
+                yield return WaitUntil(() => _started.Count > 1);
+                yield return Frames(2);
+                _manager.HandleLeftClick(false);
+                yield return new WaitForSeconds(0.6f);
+                CollectionAssert.AreEqual(new[] { "drag", "press" }, effects);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
         // 起播前就松手了的不补：没有人在拖
         [UnityTest]
         public IEnumerator Drag_ReleasedBeforeTrackOwned_StaysAtStart()
@@ -1642,14 +1721,20 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(2, _started.Count);
         }
 
-        /// <summary>一个指定类型的左键动作，由虚拟手柄的按键触发：手柄不受游戏画面有没有焦点影响。</summary>
+        /// <summary>一个指定类型的左键动作，由虚拟手柄的按键触发。</summary>
         private sealed class FakeClickInput : IDisposable
         {
-            private readonly Gamepad _gamepad = InputSystem.AddDevice<Gamepad>();
+            private readonly InputSettings.BackgroundBehavior _backgroundBehaviorPrev = InputSystem.settings.backgroundBehavior;
+            private readonly InputSettings.EditorInputBehaviorInPlayMode _editorInputPrev = InputSystem.settings.editorInputBehaviorInPlayMode;
+            private readonly Gamepad _gamepad;
             private readonly InputActionAsset _actions = ScriptableObject.CreateInstance<InputActionAsset>();
 
             public FakeClickInput(InputActionType type)
             {
+                // 编辑器窗口没有焦点时（例如批处理），要两项都设，输入才会交给游戏
+                InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+                InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+                _gamepad = InputSystem.AddDevice<Gamepad>();
                 _actions.AddActionMap("UI").AddAction("Click", type, _gamepad.buttonSouth.path);
                 _actions.Enable();
                 ToolkitInputBinder.Actions = _actions;
@@ -1668,6 +1753,8 @@ namespace Ale.AnimSimulatorSystem.Tests
                 ToolkitInputBinder.Actions = null;
                 Object.DestroyImmediate(_actions);
                 InputSystem.RemoveDevice(_gamepad);
+                InputSystem.settings.backgroundBehavior = _backgroundBehaviorPrev;
+                InputSystem.settings.editorInputBehaviorInPlayMode = _editorInputPrev;
             }
         }
 #endif

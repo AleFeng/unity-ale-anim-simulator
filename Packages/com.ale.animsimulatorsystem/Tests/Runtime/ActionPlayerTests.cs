@@ -822,6 +822,160 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
         }
 
+        // 自动补完途中又按了一下：结果不能丢，补完了才能再按。退回途中的可以马上重新拖
+        [UnityTest]
+        public IEnumerator Drag_PressedAgainWhileSettling([Values(false, true)] bool isPassed)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            var action = SettleAction(false, threshold: 0.5f, isOnRelease: true);
+            action.dragSettleSpeed = 1f;
+            player.SetSelectedAnimAction(action);
+            int effects = 0, completes = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                float dragged = isPassed ? 0.6f : 0.4f;
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+                player.OnDragMoveWS(Vector3.up * dragged, Vector3.zero);
+                player.OnLeftClickUp(Vector3.zero);
+                yield return null;
+
+                Assert.AreEqual(!isPassed, player.OnLeftClickDown(Vector3.zero));
+                player.OnLeftClickUp(Vector3.zero);
+                yield return WaitUntil(() => player.AnimActionCurrent == null);
+                Assert.AreEqual(isPassed ? 1 : 0, effects);
+                Assert.AreEqual(1, completes);
+                Assert.AreEqual(isPassed ? 10f : 4f, bar.ProgressValueCurrent, 0.01f);
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero), "补完之后");
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 动画被循环动画盖住、或被清掉，再也轮不到它：照样当场结算完，不能一直结束不了
+        [UnityTest]
+        public IEnumerator Drag_SettleTrackLost_StillEnds(
+            [Values(false, true)] bool isPassed, [Values(false, true)] bool isCleared, [Values(false, true)] bool isWhileSettling)
+        {
+            var bar = CreateManagerWithBar("exp");
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            var action = SettleAction(false, threshold: 0.5f, isOnRelease: true);
+            action.dragSettleSpeed = 1f;
+            player.SetSelectedAnimAction(action);
+            int effects = 0, completes = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+                player.OnDragMoveWS(Vector3.up * (isPassed ? 0.6f : 0.4f), Vector3.zero);
+                if (isWhileSettling)
+                {
+                    player.OnLeftClickUp(Vector3.zero);
+                    yield return null;
+                }
+                if (isCleared) _animator.ClearAllAnim();
+                else _animator.PlayAnim(new AnimData("cover", player.AnimTrackDefault, isLoop: true));
+                player.OnLeftClickUp(Vector3.zero);
+
+                yield return WaitUntil(() => player.AnimActionCurrent == null);
+                Assert.AreEqual(isPassed ? 1 : 0, effects);
+                Assert.AreEqual(1, completes);
+                Assert.AreEqual(isPassed ? 10f : 4f, bar.ProgressValueCurrent, 0.01f);
+                Assert.IsFalse(player.IsBusy);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 盖住它的是没有人松手的按压（自动触发的就是这样）：按到底后一直占着轨道，不能跟着一直等
+        [UnityTest]
+        public IEnumerator Drag_SettleCoveredByAutoPress_StillEnds()
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            var other = FakeActionPlayer.Create(_animator, DrivenAction(EAnimActionOperationType.Press));
+            var action = SettleAction(false, threshold: 0.5f, isOnRelease: true);
+            action.dragSettleSpeed = 1f;
+            player.SetSelectedAnimAction(action);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            player.OnDragMoveWS(Vector3.up * 0.6f, Vector3.zero);
+            player.OnLeftClickUp(Vector3.zero);
+            yield return null;
+            other.PlayAnimActionByType(EAnimActionSelectType.Order);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            Assert.IsNotNull(other.AnimActionCurrent);
+        }
+
+        // 松手时动画正被别的盖着、写不进去：仍按松手时光标拖到的位置定去向，不按盖住之前的
+        [UnityTest]
+        public IEnumerator Drag_SettleOnRelease_Covered_UsesReleasedPos([Values(false, true)] bool isPassed, [Values(false, true)] bool isReverse)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            player.SetSelectedAnimAction(SettleAction(isReverse, threshold: 0.5f, isOnRelease: true));
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+                player.OnDragMoveWS(Vector3.up * (isPassed ? 0.1f : 0.8f), Vector3.zero);
+                _animator.PlayAnim(new AnimData("cover", player.AnimTrackDefault));
+                player.OnDragMoveWS(Vector3.up * (isPassed ? 0.8f : 0.1f), Vector3.zero);
+                player.OnLeftClickUp(Vector3.zero);
+                yield return WaitUntil(() => player.AnimActionCurrent == null);
+                Assert.AreEqual(isPassed ? 1 : 0, effects);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 自动补完时外部的回调抛异常：报出来，动作照样结束
+        [UnityTest]
+        public IEnumerator Drag_SettleCallbackThrows_StillEnds()
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            player.SetSelectedAnimAction(SettleAction(false, threshold: 0.5f, isOnRelease: false));
+            int completes = 0;
+            // 只认自己的播放器：用例中途失败时 finally 不会执行，留着的订阅不能搅乱后面的用例
+            Action<AnimActionPlayer, AnimAction> onEffect = (p, __) => { if (p == player) throw new InvalidOperationException("host"); };
+            LogAssert.Expect(LogType.Exception, "InvalidOperationException: host");
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+                player.OnDragMoveWS(Vector3.up * 0.6f, Vector3.zero);
+                yield return WaitUntil(() => player.AnimActionCurrent == null);
+                Assert.AreEqual(1, completes);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 透视相机下，光标的世界坐标有时在碰撞球面上、有时在后面的平面上。光标没动，进度就不能变
+        [Test]
+        public void Drag_FromPressPos_Perspective_IgnoresDepth()
+        {
+            CreateManagerWithBar("exp");
+            var camera = CreatePlayerCamera();
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            player.transform.position = Vector3.up * 4f;
+            var action = DrivenAction(EAnimActionOperationType.Drag);
+            action.dragFromPressPos = true;
+            action.dampingTime = 0f;
+            player.SetSelectedAnimAction(action);
+            Vector3 cameraPos = camera.transform.position;
+
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.LerpUnclamped(cameraPos, player.transform.position, 0.95f)));
+            player.OnDragMoveWS(player.transform.position, Vector3.zero);
+            Assert.AreEqual(0f, _animator.GetAnimProgress(player.AnimTrackDefault), 1e-3f, "光标没动");
+            player.OnDragMoveWS(Vector3.LerpUnclamped(cameraPos, player.transform.position + Vector3.up * 0.5f, 1.3f), Vector3.zero);
+            Assert.AreEqual(0.5f, _animator.GetAnimProgress(player.AnimTrackDefault), 1e-3f, "在播放器的深度上挪了 0.5");
+        }
+
         // 从按下的位置起算：按偏了也从起点开始，挪多远走多远。不开的照旧按到中心的距离算
         [Test]
         public void Drag_FromPressPos([Values(false, true)] bool isFromPress)

@@ -804,6 +804,155 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsNull(player.AnimActionCurrent);
         }
 
+        // 切走又切回时停掉的动作，在完成回调里又切了状态、隐藏或退场：以回调里的为准，不能两个模型都留着
+        [UnityTest]
+        public IEnumerator SwitchState_ThereAndBack_CompleteCallbackWins([Values("switch", "hide", "exit")] string inCallback)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle");
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.4f;
+            var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "wave" });
+            player.transform.SetParent(_animator.Body.transform);
+            _animator.Duration = 60f;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ =>
+            {
+                if (inCallback == "switch") _animator.SwitchAnimStateArray(new[] { "ride" });
+                else if (inCallback == "hide") actor.FadeOut();
+                else _animator.DestroyAnim(out float _);
+            });
+            Assert.IsNotNull(player.AnimActionCurrent);
+
+            _animator.SwitchAnimStateArray(new[] { "ride" });
+            yield return null;
+            _animator.SwitchAnimStateArray(new[] { "idle" });
+            Assert.IsNull(player.AnimActionCurrent);
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(inCallback == "switch" ? 1f : 0f, _animator.AlphaOf(part));
+        }
+
+        // 退场后直接淡入恢复的：动画也接着播。再加同一个状态不重播
+        [UnityTest]
+        public IEnumerator DestroyAnim_ThenFadeIn_PlaysAgain([Values(false, true)] bool isByActor, [Values(false, true)] bool isSettled)
+        {
+            var actor = CreateActorWithPart(FakeAnimator.NewRenderer("part"), "idle");
+            yield return new WaitForSeconds(0.2f);
+            _animator.DestroyAnim(out _);
+            if (isSettled) yield return new WaitForSeconds(0.2f);
+            if (isByActor) actor.FadeIn();
+            else _animator.FadeAnimator(true);
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(2, _animator.Calls.Count(x => x == "Play:body:10:idle"));
+            Assert.Greater(_animator.Calls.LastIndexOf("Play:body:10:idle"), _animator.Calls.LastIndexOf("Clear:body"));
+        }
+
+        // 两个模型一起退场后，只淡入其中一个：另一个也一起恢复。恢复途中回调里又隐藏的，都不留下
+        [UnityTest]
+        public IEnumerator DestroyAnim_TwoRenderers_ReturnTogether([Values(false, true)] bool isHiddenAgain)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle", "ride");
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.4f;
+            foreach (var renderer in new[] { _animator.Body, part })
+            {
+                var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "wave", isLoop = false });
+                player.transform.SetParent(renderer.transform);
+                _animator.Duration = 60f;
+                if (isHiddenAgain) player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => actor.FadeOut());
+            }
+            _animator.DestroyAnim(out _);
+            yield return null;
+            if (isHiddenAgain) actor.FadeIn();
+            else _animator.FadeAnimator(true);
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(isHiddenAgain ? 0f : 1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(isHiddenAgain ? 0f : 1f, _animator.AlphaOf(part));
+            if (!isHiddenAgain) CollectionAssert.Contains(_animator.Calls.Skip(_animator.Calls.IndexOf("Clear:part")).ToList(), "Play:part:11:ride");
+        }
+
+        // 两个模型一起恢复，途中被停掉的动作在完成回调里移除了另一个模型的状态：另一个不再出现
+        [UnityTest]
+        public IEnumerator DestroyAnim_TwoRenderers_StateRemovedInCallback([Values(false, true)] bool isByActor)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle", "ride");
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.4f;
+            _animator.Duration = 60f;
+            var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "wave" });
+            player.transform.SetParent(_animator.Body.transform);
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => _animator.RemoveAnimState("ride"));
+            _animator.DestroyAnim(out _);
+            yield return null;
+            if (isByActor) actor.FadeIn();
+            else _animator.FadeAnimator(true);
+            Assert.IsNull(player.AnimActionCurrent);
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(0f, _animator.AlphaOf(part));
+        }
+
+        // 循环动画还在等起播延时就退场，再直接恢复：照样会播
+        [UnityTest]
+        public IEnumerator DestroyAnim_BeforeIntervalLoopPlayed_ThenFadeIn_Plays()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData
+            {
+                stateName = "idle",
+                animDatas = new[] { new AnimData("idle", 10, isLoop: true) { startDelayTime = 0.3f, loopIntervalTimeRange = new Vector2(0.1f, 0.1f) } },
+            });
+            _animator.StateInitList = new[] { "idle" };
+            var actor = AddActor();
+            yield return new WaitForSeconds(0.1f);
+            _animator.DestroyAnim(out _);
+            yield return null;
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.7f);
+            CollectionAssert.Contains(_animator.Calls, "Play:body:10:idle");
+        }
+
+        // 隐藏期间切回同一个模型，被停掉的动作在完成回调里又切到别的模型：恢复时只出现最后那个
+        [UnityTest]
+        public IEnumerator Actor_SwitchWhileHidden_CompleteCallbackWins()
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            var actor = CreateActorWithPart(part, "idle");
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.6f;
+            _animator.Duration = 60f;
+            var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "wave" });
+            player.transform.SetParent(_animator.Body.transform);
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => _animator.SwitchAnimStateArray(new[] { "ride" }));
+            _animator.SwitchAnimStateArray(new string[0]);
+            yield return null;
+            actor.FadeOut();
+            _animator.SwitchAnimStateArray(new[] { "run" });
+            Assert.IsNull(player.AnimActionCurrent);
+            yield return new WaitForSeconds(0.8f);
+            actor.FadeIn();
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(1f, _animator.AlphaOf(part));
+        }
+
+        // 没有默认模型的角色，正淡出时退场：仍要等它淡完
+        [UnityTest]
+        public IEnumerator DestroyAnim_NoDefaultRenderer_WaitsForFadingOut()
+        {
+            var actor = CreateActorWithPart(FakeAnimator.NewRenderer("part"), "ride");
+            Object.DestroyImmediate(_animator.Body.gameObject);
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.4f;
+            actor.FadeOut();
+            yield return null;
+            Assert.IsTrue(_animator.DestroyAnim(out float delay));
+            Assert.AreEqual(0.4f, delay);
+        }
+
         // 隐藏期间状态都移除了：没有要显示的，默认模型也不该冒出来
         [UnityTest]
         public IEnumerator Actor_RemoveStateWhileHidden_NothingReturns()

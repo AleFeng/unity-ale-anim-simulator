@@ -762,6 +762,25 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(80f, Value("exp"), 0.01f);
         }
 
+        // 用公开的 SetInfo 从外面直接写进度，也算别处：播放途中写的，做完再播一次；播完后写的，马上播一次
+        [UnityTest]
+        public IEnumerator Auto_SetInfoByOthers_PlaysAgainOnce([Values(false, true)] bool isWhilePlaying,
+            [Values(EAnimActionOperationType.Click, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Refill("auto", type, 0f));
+            _animator.Duration = 0.3f;
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count > 0);
+            if (!isWhilePlaying) yield return WaitUntil(() => !player.IsBusy);
+
+            _manager.GetProgressBar<UIActionProgressBar>("exp").SetInfo(_config.actionProgressBarConfigs[0], 90);
+            yield return new WaitForSeconds(1f);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(40f, Value("exp"), 0.01f);
+        }
+
         // 带结算的拖拽松手后自动补完，把进度加到了门槛：先生效、做完，再轮到自动触发，只播一次
         [UnityTest]
         public IEnumerator Auto_ReachedByDragSettle_PlaysOnceAfterIt()
@@ -864,6 +883,66 @@ namespace Ale.AnimSimulatorSystem.Tests
             yield return new WaitForSeconds(0.6f);
             CollectionAssert.AreEqual(new[] { "auto" }, _started);
             Assert.AreEqual(50f, Value("exp"));
+        }
+
+        // 退场后留着不销毁的，也算隐藏着
+        [UnityTest]
+        public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            CreatePlayer(Action("auto"));
+            yield return Frames(2);
+
+            _animator.DestroyAnim(out _);
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(100f, Value("exp"));
+
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.AreEqual(new[] { "auto" }, _started);
+        }
+
+        // 进度按 0 ~ 1 配、每次只消耗一点点的：照样接着播到不够；加回同样多的仍只播一次
+        [UnityTest]
+        public IEnumerator Auto_SmallCost_ContinuesUntilNotEnough([Values(0f, 0.04f)] float refill)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto, 0.9f, 0.04f)) };
+            CreateManager();
+            CreatePlayer(Refill("auto", EAnimActionOperationType.Click, refill));
+            _manager.ModifyProgressBars("exp", 1f);
+            yield return new WaitForSeconds(1f);
+            Assert.AreEqual(refill > 0f ? 1 : 3, _started.Count);
+        }
+
+        // 「生效」事件里加了进度，另一个订阅者又抛了异常：仍不算别处改的
+        [UnityTest]
+        public IEnumerator Auto_RefilledInEventThatThrows_PlaysOnce()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Refill("auto", EAnimActionOperationType.Press, 0f));
+            LogAssert.ignoreFailingMessages = true;
+            Action<AnimActionPlayer, AnimAction> refill = (p, __) =>
+            {
+                if (p != player) return;
+                _manager.ModifyProgressBars("exp", 60f);
+                throw new InvalidOperationException("host");
+            };
+            AnimActionPlayer.OnAnimActionTakeEffect += refill;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return new WaitForSeconds(0.6f);
+                Assert.AreEqual(1, _started.Count);
+            }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionTakeEffect -= refill;
+                LogAssert.ignoreFailingMessages = false;
+            }
         }
 
         #endregion

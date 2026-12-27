@@ -126,6 +126,76 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsFalse(IsFadeIn(list), "动作又全锁上");
         }
 
+        // 光标一直停在上面：动作解锁时直接展开，锁上又解锁的也一样。移开过、或动作正播着的不展开
+        [Test]
+        public void ActionList_UnlockedWhileHovered_Opens()
+        {
+            var list = NewActionList(out _);
+            UseTriggers(list);
+            var player = NewPlayer();
+            list.SetAnimActionPlayer(player);
+            list.OpenCloseAnimActionList(true);
+            Assert.IsFalse(IsOpen(list), "没有可用动作");
+            SetActions(player, new AnimAction());
+            Assert.IsTrue(IsOpen(list), "解锁后展开");
+            SetActions(player);
+            Assert.IsFalse(IsOpen(list), "又锁上");
+            SetActions(player, new AnimAction());
+            Assert.IsTrue(IsOpen(list), "再解锁");
+
+            SetActions(player);
+            list.OpenCloseAnimActionList(false);
+            SetActions(player, new AnimAction());
+            Assert.IsTrue(IsFadeIn(list));
+            Assert.IsFalse(IsOpen(list), "光标已经移开");
+
+            list.OpenCloseAnimActionList(true);
+            list.FadeAnimActionList(false);
+            list.FadeAnimActionList(true);
+            Assert.IsFalse(IsOpen(list), "播完动作后开不开，由管理器按光标在不在定");
+        }
+
+        // 全锁着的播放器被进度条按钮强制打开过列表，玩家移开放弃：提示跟着消失
+        [Test]
+        public void ActionList_ForcedOpenThenClosed_LockedPlayerHidesTip()
+        {
+            var list = NewActionList(out _);
+            UseTriggers(list);
+            list.SetAnimActionPlayer(NewPlayer());
+            list.OpenCloseAnimActionList(true, true);
+            Assert.IsTrue(IsOpen(list));
+            list.OpenCloseAnimActionList(false);
+            Assert.IsFalse(IsFadeIn(list));
+        }
+
+        // 不再等玩家挑了、光标还停在上面（例如读档）：列表回到平时的样子，动作全锁上就消失
+        [Test]
+        public void ActionList_ForcedOpenThenOrdinary_LockedHides()
+        {
+            var list = NewActionList(out _);
+            UseTriggers(list);
+            var player = NewPlayer(new AnimAction());
+            list.SetAnimActionPlayer(player);
+            list.OpenCloseAnimActionList(true, true);
+            list.OpenCloseAnimActionList(true);
+            Assert.IsTrue(IsOpen(list));
+            SetActions(player);
+            Assert.IsFalse(IsFadeIn(list));
+        }
+
+        // 等玩家挑动作期间，动作短暂全锁上：强制打开的列表留着，即使原本已经淡入
+        [Test]
+        public void ActionList_ForcedOpen_StaysWhileLocked()
+        {
+            var list = NewActionList(out _);
+            UseTriggers(list);
+            var player = NewPlayer(new AnimAction());
+            list.SetAnimActionPlayer(player);
+            list.OpenCloseAnimActionList(true, true);
+            SetActions(player);
+            Assert.IsTrue(IsOpen(list));
+        }
+
         [Test]
         public void ActionList_HidesClickTip_WhenPlayerTurnsItOff()
         {
@@ -168,6 +238,13 @@ namespace Ale.AnimSimulatorSystem.Tests
             FakeActionPlayer.Set(player, "animActions", actions);
             AnimSimulatorManager.NotifyConditionInputsChanged();
         }
+
+        // 测试里的动画机没有控制器，当作五个触发器都有，否则展开不了
+        private static void UseTriggers(UIAnimActionList list) => Set(list, "_triggersPresent",
+            typeof(UIAnimActionList).GetField("AnimatorTriggersAll", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null));
+
+        private static bool IsOpen(UIAnimActionList list) =>
+            (bool)typeof(UIAnimActionList).GetField("_isOpen", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
 
         private static bool IsFadeIn(UIAnimActionList list) =>
             (bool)typeof(UIAnimActionList).GetField("_isFadeIn", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);

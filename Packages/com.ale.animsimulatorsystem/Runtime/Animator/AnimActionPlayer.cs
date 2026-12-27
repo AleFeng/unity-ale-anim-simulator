@@ -600,6 +600,8 @@ namespace Ale.AnimSimulatorSystem
         {
             // 检查 是否允许操作
             if (!(_isCanOperate ?? IsPlayerOperable)) return false;
+            // 正在自动补完：玩家已经拖过线了，不能被再按一下打断
+            if (_isDragSettlingToEnd && !_isTakeEffectRaised) return false;
 
             // 兑现「选择」：门槛可能在等待期间又不够了，不够时留着，等补回来或玩家离开
             if (_isSelecting)
@@ -618,7 +620,7 @@ namespace Ale.AnimSimulatorSystem
             if (isPlayed)
             {
                 _isStartedByPlayer = true;
-                _dragPressWorldPos = cursorWorldPos;
+                _dragPressWorldPos = ToPlayerDepth(cursorWorldPos);
             }
             return isPlayed;
         }
@@ -788,29 +790,9 @@ namespace Ale.AnimSimulatorSystem
             // 正在自动补完或退回：不再跟手
             if (_isDragSettling) return;
 
-            // 获取 光标向量 和 动作向量。光标正好在中心点时投影为 0，就是起点，不必另外处理
-            GetCursorAndActionDirection(cursorWorldPos, out var cursorDirWs, out var actionDirWs);
-            // 从按下的位置起算：按在哪里都从起点开始，光标挪多远动画走多远。不是玩家按下起播的没有按下位置，照旧
-            if (_animActionCurrent.dragFromPressPos && _dragPressWorldPos.HasValue)
-                cursorDirWs = cursorWorldPos - _dragPressWorldPos.Value;
-
-            // 交互半径：actionRange 是<b>直径</b>，从中心拖到球边缘算满进度（与 Gizmos 画的青色线框一致）。
-            float actionHalfRange = _animActionCurrent.actionRange * 0.5f;
             // 半径不为正时映射无从谈起，一直停在起点（OnValidate 已就此告警）
-            if (actionHalfRange <= Mathf.Epsilon) return;
-
-            // 动作轴在 XY 平面上的单位方向。本系统的操作都发生在 XY 平面上，Z 分量不参与
-            // （与旋转模式同一口径）；动作轴整个指向屏幕深处时它退化为零向量，投影随之为 0。
-            Vector2 actionAxis = ((Vector2)actionDirWs).normalized;
-            // 光标向量 在 动作轴 上的投影长度（单位：米）
-            float projection = Vector2.Dot(cursorDirWs, actionAxis);
-            // 将投影长度规范化到 [0,1]（负值裁剪为 0，超过半径裁剪为 1）
-            //
-            // <b>必须除以交互半径，不能除以动作向量的模</b>：动作向量的模恰好就是交互半径，
-            // 除以它等于先把动作向量归一化，得到的是投影的绝对长度（米），actionRange 被整个约掉——
-            // 表现为无论把「动作的交互范围」调成多少，都固定拖满 1 米才涨到 100%。
-            // 而默认值 2（半径 1）下两种算法恰好等价，所以这处失效一直没有暴露。
-            float progress = Mathf.Clamp01(projection / actionHalfRange);
+            if (_animActionCurrent.actionRange * 0.5f <= Mathf.Epsilon) return;
+            float progress = GetDragProgress(cursorWorldPos);
 
             // 拖过结算阈值：不等松手，从现在的位置自动补到头
             if (IsDragSettleAction(_animActionCurrent) && !_animActionCurrent.dragSettleOnRelease &&
@@ -824,12 +806,56 @@ namespace Ale.AnimSimulatorSystem
             SetAnimProgress(progress, false, _animActionCurrent.isReverse, _animActionCurrent.dampingTime);
         }
 
+        /// <summary>光标拖到这里时，拖拽动作的进度（0~1，不管是不是倒放）。</summary>
+        private float GetDragProgress(Vector3 cursorWorldPos)
+        {
+            // 获取 光标向量 和 动作向量。光标正好在中心点时投影为 0，就是起点，不必另外处理
+            GetCursorAndActionDirection(cursorWorldPos, out var cursorDirWs, out var actionDirWs);
+            // 从按下的位置起算：按在哪里都从起点开始，光标挪多远动画走多远。不是玩家按下起播的没有按下位置，照旧
+            if (_animActionCurrent.dragFromPressPos && _dragPressWorldPos.HasValue)
+                cursorDirWs = ToPlayerDepth(cursorWorldPos) - _dragPressWorldPos.Value;
+
+            // 交互半径：actionRange 是<b>直径</b>，从中心拖到球边缘算满进度（与 Gizmos 画的青色线框一致）。
+            float actionHalfRange = _animActionCurrent.actionRange * 0.5f;
+            if (actionHalfRange <= Mathf.Epsilon) return 0f;
+
+            // 动作轴在 XY 平面上的单位方向。本系统的操作都发生在 XY 平面上，Z 分量不参与
+            // （与旋转模式同一口径）；动作轴整个指向屏幕深处时它退化为零向量，投影随之为 0。
+            Vector2 actionAxis = ((Vector2)actionDirWs).normalized;
+            // 光标向量 在 动作轴 上的投影长度（单位：米）
+            float projection = Vector2.Dot(cursorDirWs, actionAxis);
+            // 将投影长度规范化到 [0,1]（负值裁剪为 0，超过半径裁剪为 1）
+            //
+            // <b>必须除以交互半径，不能除以动作向量的模</b>：动作向量的模恰好就是交互半径，
+            // 除以它等于先把动作向量归一化，得到的是投影的绝对长度（米），actionRange 被整个约掉——
+            // 表现为无论把「动作的交互范围」调成多少，都固定拖满 1 米才涨到 100%。
+            // 而默认值 2（半径 1）下两种算法恰好等价，所以这处失效一直没有暴露。
+            return Mathf.Clamp01(projection / actionHalfRange);
+        }
+
+        // 光标的世界坐标有时在碰撞体表面，有时在角色所在的平面上。透视相机下两处的 XY 对不上，
+        // 要比较「挪了多远」就得先换到同一深度：沿视线挪到播放器所在的深度
+        private Vector3 ToPlayerDepth(Vector3 cursorWorldPos)
+        {
+            var manager = AnimSimulatorManager.Instance;
+            Camera cam = manager ? manager.PlayerCamera : Camera.main;
+            if (!cam) return cursorWorldPos;
+            Vector3 screenPos = cam.WorldToScreenPoint(cursorWorldPos);
+            float depth = cam.WorldToScreenPoint(transform.position).z;
+            // 在相机背后的换算不了
+            if (screenPos.z <= 0f || depth <= 0f) return cursorWorldPos;
+            screenPos.z = depth;
+            return cam.ScreenToWorldPoint(screenPos);
+        }
+
         // 从按下的位置起算时用：玩家按下起播那一刻光标的世界坐标。不是玩家按下起播的为 null
         private Vector3? _dragPressWorldPos;
         // 协程 拖拽结算
         private Coroutine _dragSettleCor;
         // 正在自动补完或退回。不看协程句柄：协程的第一步在句柄赋值之前就跑了
         private bool _isDragSettling;
+        // 上面那个是不是在补完
+        private bool _isDragSettlingToEnd;
 
         /// <summary>这条动作是不是带结算的拖拽（见 <see cref="AnimAction.dragSettleThreshold"/>）。</summary>
         private static bool IsDragSettleAction(AnimAction animAction) =>
@@ -842,6 +868,7 @@ namespace Ale.AnimSimulatorSystem
         private void StartDragSettle(bool isToEnd)
         {
             _isDragSettling = true;
+            _isDragSettlingToEnd = isToEnd;
             // 之后的松手不用再处理
             _isAnimActionPlaying = false;
             // 跟手的阻尼到此为止，起点就是它走到的地方
@@ -866,19 +893,26 @@ namespace Ale.AnimSimulatorSystem
 
             while (true)
             {
-                // 起播延时、被别的动画盖住期间等着
-                if (IsDrivingAnim())
+                // 只等起播延时。被别的动画盖住、或已经清掉的不等，当场走到头：盖住它的可能一直不结束，动作也就一直结束不了
+                bool isDriving = IsDrivingAnim();
+                if (isDriving || !animator || !animator.IsAnimStartPending(animData))
                 {
                     float progressPrev = _animProgressDampingCurrent;
-                    float progressNew = Mathf.MoveTowards(progressPrev, progressTarget, speed * Time.deltaTime);
-                    animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), progressNew);
-                    SetLinkedAnimsProgress(progressNew);
+                    float progressNew = isDriving ? Mathf.MoveTowards(progressPrev, progressTarget, speed * Time.deltaTime) : progressTarget;
+                    if (isDriving) animator.SetAnimProgress(GetCurrentAnimActionTrackIndex(), progressNew);
+                    else animData.progressCovered = progressNew; // 收尾前又露出来时，直接落在该在的地方
+                    if (animator) SetLinkedAnimsProgress(progressNew);
                     _animProgressDampingCurrent = progressNew;
                     if (isToEnd)
                     {
-                        CheckProgressTakeEffect(progressNew);
-                        // 上一句里外部可能停掉或换掉了动作，这份进度仍算给本动作
-                        ModifyProgressBarsValue(animAction, progressSource, progressNew - progressPrev);
+                        // 外部回调抛异常时照样往下走，否则协程就此中断，动作再也结束不了
+                        try
+                        {
+                            CheckProgressTakeEffect(progressNew);
+                            // 上一句里外部可能停掉或换掉了动作，这份进度仍算给本动作
+                            ModifyProgressBarsValue(animAction, progressSource, progressNew - progressPrev);
+                        }
+                        catch (Exception e) { Debug.LogException(e, this); }
                         // 被停掉的协程要到下一次 yield 才真的停，这里自己退出
                         if (_animDataCurrent != animData) yield break;
                     }
@@ -1556,7 +1590,7 @@ namespace Ale.AnimSimulatorSystem
             _isAnimActionPlaying = true;
             _isStartedByPlayer = false;
             _isTakeEffectRaised = false;
-            _isDragSettling = false;
+            _isDragSettling = _isDragSettlingToEnd = false;
             _dragCursorWorldPos = null;
             _dragPressWorldPos = null;
             // 记录 当前正在播放的 动画动作
@@ -1680,8 +1714,10 @@ namespace Ale.AnimSimulatorSystem
                 case EAnimActionOperationType.Drag:
                     if (IsDragSettleAction(_animActionCurrent))
                     {
-                        // 带结算的：按松手时光标拖到的进度定去向，结算完再停。已经在自动补完的不用管
-                        float progress = _animActionCurrent.isReverse ? 1f - _animProgressDampingTarget : _animProgressDampingTarget;
+                        // 带结算的：按松手时光标拖到的进度定去向，结算完再停。已经在自动补完的不用管。
+                        // 等起播延时、被别的动画盖住期间拖的没写进动画，按记下的光标位置算
+                        float progress = _dragCursorWorldPos.HasValue ? GetDragProgress(_dragCursorWorldPos.Value)
+                            : _animActionCurrent.isReverse ? 1f - _animProgressDampingTarget : _animProgressDampingTarget;
                         if (!_isDragSettling) StartDragSettle(progress >= _animActionCurrent.dragSettleThreshold);
                         break;
                     }
@@ -1778,7 +1814,7 @@ namespace Ale.AnimSimulatorSystem
             _animActionCurrent = null;
             // 清除 当前正在播放的 动画数据
             _animDataCurrent = null;
-            _isDragSettling = false;
+            _isDragSettling = _isDragSettlingToEnd = false;
             // 重置计时
             _animActionStartTime = -1f;
         }
@@ -2201,7 +2237,7 @@ namespace Ale.AnimSimulatorSystem
         [Header("拖拽模式 设置")]
         [Tooltip("结算阈值：0 = 不结算，拉到头才生效，松手就原样结束（原有行为）。\n" +
                  "大于 0 时：进度达到阈值就自动补到头并生效；没到就松手的，自动退回起点后结束，不生效。\n" +
-                 "玩家拖着的时候哪怕拖到了头也不生效，要等结算。"), Range(0f, 1f)]
+                 "勾了「结算时机」的，拖着的时候哪怕拖到了头也不生效，要等松手。"), Range(0f, 1f)]
         public float dragSettleThreshold;
         [Tooltip("结算时机：勾选 = 松手时才看进度够不够；不勾 = 拖过阈值立刻自动补完，不用等松手。结算阈值大于 0 时才有用。")]
         public bool dragSettleOnRelease;

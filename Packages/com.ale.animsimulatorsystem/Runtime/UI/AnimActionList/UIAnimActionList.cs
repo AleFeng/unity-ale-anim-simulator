@@ -238,6 +238,7 @@ namespace Ale.AnimSimulatorSystem
             // 强制淡入一直算数，到淡出为止：强制打开的列表（进度条按钮让玩家挑动作）期间，
             // 管理器还会照常来要一次不带强制的淡入，那一次不该把它收掉
             _isFadeInForced = isFadeIn && (isForceFadeIn || _isFadeInForced);
+            if (!isFadeIn) _isOpenWanted = false;
             RefreshFade();
         }
 
@@ -245,6 +246,8 @@ namespace Ale.AnimSimulatorSystem
         // 要了淡入却暂时不能淡入的（一条可用动作都没有），先记着，条件变化后由 RefreshFade 补上。
         private bool _isFadeInWanted;
         private bool _isFadeInForced;
+        // 外部最近一次要的是不是展开。光标停在上面、动作却全锁着时先记着，解锁后与淡入一起补上
+        private bool _isOpenWanted;
 
         /// <summary>
         /// 按「外部要的状态」与「现在能不能淡入」重算淡入淡出。
@@ -261,6 +264,7 @@ namespace Ale.AnimSimulatorSystem
             _isFadeIn = isFadeIn;
             // 重置 打开状态
             _isOpen = false;
+            if (_isFadeIn && _isOpenWanted) OpenCloseAnimActionList(true, _isFadeInForced);
         }
 
         //
@@ -384,13 +388,22 @@ namespace Ale.AnimSimulatorSystem
         {
             if (!animator) return;
 
+            _isOpenWanted = isOpen;
+            // 强制打开到此为止：玩家不挑了，光标移开或还停在上面都一样。动作全锁着的，提示也跟着消失
+            if (_isFadeInForced && !isForceOpen && AcceptsClick && !_animActionPlayerCurrent.IsSelecting)
+            {
+                _isFadeInForced = false;
+                RefreshFade();
+            }
+
             // 打开列表
             if (isOpen)
             {
                 // 【第一级：淡入】只看「是否接受玩家点击」。必须走在下面那个 _isOpen 守卫之前——
                 // Random 类型永远不展开、_isOpen 恒为 false，把守卫提到方法开头会把它的淡入一起挡掉。
                 // 注意这里不能用 SetTriggerExclusive——淡入刚置位的触发器必须留着，两个触发器是叠加生效的。
-                if ((CanFadeIn || isForceOpen) && !_isFadeIn)
+                // 已经淡入的，强制打开也要记下来，动作全锁上时才不会被收掉。
+                if (CanFadeIn && !_isFadeIn || isForceOpen)
                     FadeAnimActionList(true, isForceOpen);
 
                 // 【第二级：进入展开态】接受玩家点击的播放器都要走这一级——点击提示的表现
