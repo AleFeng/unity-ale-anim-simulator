@@ -118,11 +118,8 @@ The configuration of the outfit system: skin grouping, unlock conditions, select
 
 <video controls="" poster="" src="https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4" ></video>
 
-![alt text](Docs~/image-59.webp)
-
 - Sample video
-  - Open the [video link](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)
-    and click the [View raw] button to download the video and watch it.
+  - If the player above does not work, download the [video file](https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4) and watch it.
 
 ![alt text](Docs~/image-51.webp)
 
@@ -204,7 +201,7 @@ The detailed configuration methods are explained one by one in the later tutoria
 ![alt text](Docs~/image-67.webp)
 
 - Test the anim action.
-  - Go back to the scene, select the AnimSimulatorManager object, and in the Test Actor Name field of the Inspector enter the name of the actor prefab you made in the Actors folder. Because it is inside a folder, enter folder name + prefab name, for example "Actor_Test_1/Actor_Test_1".
+  - Go back to the scene, select the AnimSimulatorManager object, and in the Test Actor Name field of the Inspector enter the name of the actor prefab you made in the Actors folder. Because it is inside a folder, enter folder name + prefab name, for example "Actor_Test_1/Actor_Test_1". Then tick Auto Start Test below it, otherwise nothing is loaded when you run (it is already ticked in the sample scenes).
     ![alt text](Docs~/image-68.webp)
   - Click the Play button at the top to run the game. In the Game view, a white tip circle appears where the anim action player is; move the cursor inside the tip circle to show the configured anim action list.
   - Use the mouse wheel to switch within the anim action list. Scroll to the bottom of the list to show the anim action you just configured, then click to play it.

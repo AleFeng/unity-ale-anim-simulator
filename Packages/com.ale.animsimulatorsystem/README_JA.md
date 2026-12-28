@@ -118,11 +118,8 @@
 
 <video controls="" poster="" src="https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4" ></video>
 
-![alt text](Docs~/image-59.webp)
-
 - サンプル動画
-  - [動画リンク](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)を開き、
-    [View raw] ボタンを押して動画をダウンロードすると視聴できます。
+  - 上で再生できない場合は、[動画ファイル](https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4)をダウンロードしてご覧ください。
 
 ![alt text](Docs~/image-51.webp)
 
@@ -204,7 +201,7 @@
 ![alt text](Docs~/image-67.webp)
 
 - アニメーションアクションを試します。
-  - シーンに戻り、AnimSimulatorManager オブジェクトをクリックして、Inspector の Test Actor Name（テストキャラクター名）欄に、Actors フォルダーに作ったキャラクタープレハブの名前を入力します。フォルダーの中にあるので「フォルダー名 + プレハブ名」で入力します（例："Actor_Test_1/Actor_Test_1"）。
+  - シーンに戻り、AnimSimulatorManager オブジェクトをクリックして、Inspector の Test Actor Name（テストキャラクター名）欄に、Actors フォルダーに作ったキャラクタープレハブの名前を入力します。フォルダーの中にあるので「フォルダー名 + プレハブ名」で入力します（例："Actor_Test_1/Actor_Test_1"）。さらに下の Auto Start Test にチェックを入れると、実行時に読み込まれます（サンプルシーンはチェック済みです）。
     ![alt text](Docs~/image-68.webp)
   - 上部の [再生] ボタンを押してゲームを実行します。Game ビューでは、アニメーションアクションプレイヤーの位置に白いヒントの輪が表示され、カーソルを輪の中に入れると、設定したアニメーションアクションのリストが表示されます。
   - マウスホイールでアニメーションアクションのリストを切り替えられます。リストのいちばん下まで切り替えると、設定したアニメーションアクションが出るので、クリックすると再生されます。

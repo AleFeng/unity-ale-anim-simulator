@@ -118,11 +118,8 @@
 
 <video controls="" poster="" src="https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4" ></video>
 
-![alt text](Docs~/image-59.webp)
-
 - 示例视频
-  - 可以在 [视频链接](https://github.com/AleFeng/unity-ale-anim-simulator/blob/main/Docs/Movie_004.mp4)
-    中，点击 [View raw]按钮，下载视频 进行观看。
+  - 上面播不出来时，点击 [视频文件](https://github.com/AleFeng/unity-ale-anim-simulator/raw/main/Docs/Movie_004.mp4) 下载后观看。
 
 ![alt text](Docs~/image-51.webp)
 
@@ -204,7 +201,7 @@
 ![alt text](Docs~/image-67.webp)
 
 - 测试 动画动作。
-  - 返回到 场景中，点击 AnimSimulatorManager 物体，在Inspector面板中的 Test Actor Name(测试角色名称)栏中，填写之前制作的 Actors文件夹中的 角色预制体的名称，因为放置在文件夹中，所以需要填写文件夹名称+预制体名称，例如 "Actor_Test_1/Actor_Test_1"。
+  - 返回到 场景中，点击 AnimSimulatorManager 物体，在Inspector面板中的 Test Actor Name(测试角色名称)栏中，填写之前制作的 Actors文件夹中的 角色预制体的名称，因为放置在文件夹中，所以需要填写文件夹名称+预制体名称，例如 "Actor_Test_1/Actor_Test_1"。再勾选下面的 Auto Start Test(自动开始测试)，运行时才会加载它（示例场景里已经勾好）。
     ![alt text](Docs~/image-68.webp)
   - 点击上方最左边的[开始]按钮，运行游戏。在Game面板中，动画动作播放器的位置 会显示一个 白色的提示圈，当光标移到 提示圈范围内时，会显示 配置的动画动作列表。
   - 通过鼠标的滚轮，可以在 动画动作列表中 进行切换。切换到列表的最下方，就会显示出 刚配置的动画动作，鼠标单击 就可以触发这个动画动作的播放。
