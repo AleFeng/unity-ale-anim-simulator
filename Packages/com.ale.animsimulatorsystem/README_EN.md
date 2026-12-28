@@ -201,7 +201,7 @@ The detailed configuration methods are explained one by one in the later tutoria
 ![alt text](Docs~/image-67.webp)
 
 - Test the anim action.
-  - Go back to the scene, select the AnimSimulatorManager object, and in the Test Actor Name field of the Inspector enter the name of the actor prefab you made in the Actors folder. Because it is inside a folder, enter folder name + prefab name, for example "Actor_Test_1/Actor_Test_1". Then tick Auto Start Test below it, otherwise nothing is loaded when you run (it is already ticked in the sample scenes).
+  - Go back to the scene, select the AnimSimulatorManager object, and in the Test Actor Name field of the Inspector enter the name of the actor prefab you made in the Actors folder. Because it is inside a folder, enter folder name + prefab name, for example "Actor_Test_1/Actor_Test_1". If Test Actor Reference is filled in, clear it first: it takes priority over the name (it is filled in in the Spine sample scene). Then tick Auto Start Test below it, otherwise nothing is loaded when you run (it is already ticked in the sample scenes).
     ![alt text](Docs~/image-68.webp)
   - Click the Play button at the top to run the game. In the Game view, a white tip circle appears where the anim action player is; move the cursor inside the tip circle to show the configured anim action list.
   - Use the mouse wheel to switch within the anim action list. Scroll to the bottom of the list to show the anim action you just configured, then click to play it.
@@ -738,6 +738,7 @@ Player operations or other nurturing systems give experience; accumulated experi
   - Ui Display Name: the display name. The name of this progress bar that the player sees in the UI. Since 2.2.0 it is a `TextValue`: enter **plain text** in the first line; with `ATK_LOCALIZATION` enabled a "本地化" (Localization) field also appears below to pick a localized entry, falling back to the plain text when it cannot be read.
   - Ui Level Progress Bar: the level progress bar UI prefab. Set a separate level progress bar UI prefab to change the style. If not set, the prefab in Ui Level Progress Bar Default is used.
   - Exp Curve Configs: the level experience curve configuration. Set a separate configuration file to change the growth curve. If not set, the one in Level Exp Curve Configs Default is used.
+  - Level Max: the maximum level. Once reached, it no longer levels up.
 
 ![alt text](Docs~/image-8.webp)
 
@@ -779,8 +780,8 @@ For example, the player can accumulate "happiness" through continuous operations
         - If it triggered but failed to play (a wrong animation name and the like), it retries only after the progress changes again, with at least 1 second between attempts.
       - Manual: manual. The anim action is not triggered automatically when the progress meets the requirement; the player has to click the UI button to play it. While the actor is hidden with `AnimActor.FadeOut()`, clicking it plays nothing and consumes no progress.
     - Anim Action Select Type: how the action to play is selected.
-      - Select: selected. The player chooses from the anim action list. Clicking the button only opens the list; **progress is consumed and the count recorded only when an action is picked**, and the progress and count are checked once more at that moment: if insufficient it neither plays nor consumes.
-        - Any of the following before an action is picked counts as giving up, and you must click the button again to play: moving the cursor away, the list closing, hiding or stopping, the action player being disabled, loading a save, or the same action player playing another action.
+      - Select: selected. The player chooses from the anim action list. Clicking the button only opens the list; **progress is consumed and the count recorded only when an action is picked**, and the progress and count are checked once more at that moment: if insufficient it neither plays nor consumes. When triggered automatically there is nobody to pick, so it plays as Random.
+        - Any of the following before an action is picked counts as giving up, and you must click the button again to play: moving the cursor away, the list closing, hiding or stopping with `StopAnimSimulator`, the action player being disabled, loading a save, or the same action player playing another action. Hiding only with `AnimActor.FadeOut()` does not count: the list comes back once the actor is shown again and the player can still pick.
       - Order: in order. Plays anim actions one at a time in the configured order.
       - Random: random. Plays anim actions at random from all of them.
     - Action Play Count: play count. The maximum number of times the action can be played; 0 means unlimited. Once reached, the action cannot be played even if the progress meets the requirement.
@@ -794,7 +795,7 @@ For example, the player can accumulate "happiness" through continuous operations
   - Txt Name: text component, the name (`TMP_Text`). Usually no change needed. Click the assigned item to quickly select the object in the Hierarchy. Change the text layout, color, size and so on. The text shown is replaced by Ui Display Name of the [action progress bar settings](#action-progress-bar-settings).
   - Slider Progress: the progress slider component. Usually no change needed. Change the slider's size, position, layout and so on. The fill amount is set by the ratio of current progress value / Progress Value Max.
   - Slider Tween Base Duration: the duration (seconds) of the smooth change of the slider value. When the progress changes, the fill moves smoothly to the new value. The larger the value, the slower the change.
-  - Button: the button that plays the action. When Anim Action Play Type is Manual, this button is activated and the player has to click it to play the anim action. Adjust the size, position and so on of the button component to change the clickable area.
+  - Button: the button that plays the action. It is always enabled, whatever the play type, and only affects entries whose Anim Action Play Type is Manual: once the progress is enough, the player clicks it to play. Adjust the size, position and so on of the button component to change the clickable area.
 
 # Using the Anim Simulator
 
@@ -991,7 +992,7 @@ Releasing before a drag reaches the end or a press reaches the bottom does not f
 - For the `Select` type the callback waits until the player has picked an action from the list opened this time and that action has finished; if the player gives up it never comes, see the [action progress bar settings](#action-progress-bar-settings) for when giving up happens. You can also pass `canPlaySelected`, to ask once more at the moment of picking whether it may play.
 - Each play calls back exactly once. One-shot, drag, rotate and press call back when the action ends; looping actions call back `Stop Anim Action Delay Time` after they start, and the animation keeps looping.
 - **You can play the next action directly in the callback**, to chain a combo.
-- The callback also fires when an action is interrupted, including calling `StopCurrentAnimAction()`, being replaced by a new action, and the action player or actor being disabled or destroyed. In the last two cases playing the next one in the callback does not take: when replaced the new action wins, and after being disabled it could not play anyway. If the old action's callback stops the simulator, the new action does not start either.
+- The callback also fires when an action is interrupted, including calling `StopCurrentAnimAction()`, calling `ClearAllAnim()` on the animation controller (non-looping click actions only), being replaced by a new action, and the action player or actor being disabled or destroyed. In the last two cases playing the next one in the callback does not take: when replaced the new action wins, and after being disabled it could not play anyway. If the old action's callback stops the simulator, the new action does not start either.
 - By the time the callback runs, `AnimActionCurrent` is already empty (except for looping actions, which are still playing). To know which action it was, record it with `OnAnimActionStarted` above.
 
 ### Anim action list UI: building and troubleshooting

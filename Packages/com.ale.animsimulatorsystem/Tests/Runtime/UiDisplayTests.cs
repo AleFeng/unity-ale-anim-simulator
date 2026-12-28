@@ -222,24 +222,24 @@ namespace Ale.AnimSimulatorSystem.Tests
             UseTriggers(list);
             list.SetAnimActionPlayer(NewPlayer(new AnimAction()));
             list.ApplyClickTipDisplay(isShowOnIdle, 1f);
-            yield return new WaitForSeconds(0.3f);
+            yield return WaitTween();
             Assert.AreEqual(idle, tip.localScale.x, "空闲");
             list.OpenCloseAnimActionList(true);
-            yield return new WaitForSeconds(0.3f);
+            yield return WaitTween();
             Assert.AreEqual(1f, tip.localScale.x, "悬停");
 
             list.FadeAnimActionList(false); // 起播
             list.OpenCloseAnimActionList(false); // 离开
             list.FadeAnimActionList(true); // 做完
             Assert.AreEqual(idle, tip.localScale.x, "做完，淡入时不能先闪一下");
-            yield return new WaitForSeconds(0.3f);
+            yield return WaitTween();
             Assert.AreEqual(idle, tip.localScale.x, "做完之后");
 
             list.OpenCloseAnimActionList(true);
-            yield return new WaitForSeconds(0.3f);
+            yield return WaitTween();
             Assert.AreEqual(1f, tip.localScale.x, "再悬停");
             list.OpenCloseAnimActionList(false);
-            yield return new WaitForSeconds(0.3f);
+            yield return WaitTween();
             Assert.AreEqual(idle, tip.localScale.x, "再移开");
         }
 
@@ -273,6 +273,13 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             SetActions(player, limited, new AnimAction { animName = "b" });
             Assert.IsTrue(IsFadeIn(list), "另一条解锁后");
+        }
+
+        // 等缩放补间走完。卡顿的那一帧里协程比补间先走，多等一帧
+        private static IEnumerator WaitTween()
+        {
+            yield return new WaitForSeconds(0.3f);
+            yield return null;
         }
 
         // 动作列表界面，带一个没有控制器的动画机（没有它悬停展开直接不做事）与提示圈的图片节点

@@ -25,6 +25,9 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>动画存在，但后端播不出来（例如缺组件）。</summary>
         public bool FailPlay;
 
+        /// <summary>清掉某个渲染器的动画时触发。Spine 后端会在这时同步发结束事件。</summary>
+        public Action OnClear;
+
         /// <summary>每条动画的时长（秒）。</summary>
         public float Duration = 0.1f;
 
@@ -123,6 +126,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             Log.Add($"Clear:{rendererParam.name}");
             foreach (var key in _progress.Keys.Where(k => k.Item1 == rendererParam).ToList())
                 _progress.Remove(key);
+            OnClear?.Invoke();
         }
 
         protected override float GetAnimDuration(Component rendererParam, string animName)

@@ -248,6 +248,10 @@ namespace Ale.AnimSimulatorSystem
                 return;
             }
 
+            // 起播前再判一次：条件可能变了却没人通知（外部用 SetInfo 写了别的进度条等）
+            _autoPlayPlayableMap.Remove(actionPlayConfig);
+            if (!IsAutoPlayable(actionPlayConfig, animActionPlayer)) return;
+
             // 先当作没播成：播成的会消耗进度，随之清掉
             _autoPlayTried = actionPlayConfig;
             // 播成时在开始回调里清零

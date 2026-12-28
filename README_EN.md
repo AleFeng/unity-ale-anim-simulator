@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 This installs the latest commit of `main`. **To pin a version, add `#<tag>` at the very end of the whole URL** (it must come after `?path=`):
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.16.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.0
 ```
 
 For the available tags see [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases).
@@ -223,7 +223,7 @@ Drag the `AnimActionPlayer` prefab (in the Demo's `Assets/UI/AnimActionPlayer/`)
 ### 5. Set up the scene and try it
 Create a GameObject in the scene, add the `AnimSimulatorManager` component, drag the config asset into the `Anim Simulator Config` field, then wire up the three UI root nodes (action list / skin group list / progress bar view). Leaving `Player Camera` empty uses the main camera. The easiest way is to use the preconfigured `AnimSimulatorManagerBase` prefab from the Demo.
 
-To check the configuration right away, tick `Auto Start Test`, enter in `Test Actor Name` the path of the actor prefab relative to the actor folder (for example `Actor_Test_1/Actor_Test_1`) and press Play: the simulator starts automatically and loads that actor. This also works in a build, so remember to untick it for real use.
+To check the configuration right away, tick `Auto Start Test`, enter in `Test Actor Name` the path of the actor prefab relative to the actor folder (for example `Actor_Test_1/Actor_Test_1`; clear `Test Actor Reference` first if it is filled in, as it is in the Demo prefab, because it takes priority) and press Play: the simulator starts automatically and loads that actor. This also works in a build, so remember to untick it for real use.
 
 ### 6. Runtime API
 In real use your own game code drives it. `Instance` **is not created automatically**; an `AnimSimulatorManager` must already exist in the scene.

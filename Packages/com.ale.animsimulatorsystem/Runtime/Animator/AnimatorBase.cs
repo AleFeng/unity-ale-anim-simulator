@@ -1143,7 +1143,6 @@ namespace Ale.AnimSimulatorSystem
 
             if (isFadeIn) _shownRenderers.Add(rendererParam);
             else _shownRenderers.Remove(rendererParam);
-            if (!isFadeIn && clearAnimOnFadeOut) _clearingRenderers.Add(rendererParam);
             _hiddenRenderers.Remove(rendererParam);
             bool isWaiting = isFadeIn && _waitingRenderers.Remove(rendererParam);
             // 外部直接淡入的，也算恢复显示了，退场的也不算退场了
@@ -1185,6 +1184,9 @@ namespace Ale.AnimSimulatorSystem
                 owner: this));
 
             _dicRendererFadeHandle[rendererParam] = handleFadeNew;
+            // 与句柄一起登记：上面清动画触发的事件里可能也淡出过，不能留着它的记录
+            if (!isFadeIn && clearAnimOnFadeOut) _clearingRenderers.Add(rendererParam);
+            else _clearingRenderers.Remove(rendererParam);
 
             // 走完的淡出会停用物体，挂在下面的动作播放器随之收尾。被打断的不停用，动画却没了，要替它们收尾。
             // 赶在登记完之后：完成回调里可能又切状态、隐藏或退场，那一次不能被这一次盖掉
@@ -1357,7 +1359,6 @@ namespace Ale.AnimSimulatorSystem
             // 移除所有状态
             _listStateCurrent.Clear();
             _statesBeforeStart = null;
-            _isExited = false;
             _waitingRenderers.Clear();
 
             // 清除所有 挂起中的 起播延时 与 单次完成计时

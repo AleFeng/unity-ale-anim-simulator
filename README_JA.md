@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 この方法では `main` の最新コミットが入ります。**バージョンを固定するには、URL 全体のいちばん末尾に `#<tag>` を付けます**（必ず `?path=` の後ろに置いてください）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.16.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.0
 ```
 
 利用できるタグは [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases) をご覧ください。
@@ -223,7 +223,7 @@ Spine / Live2D の公式の手順でアニメーション素材を Unity にイ�
 ### 5. シーンに組み込んで試す
 シーンに GameObject を新規作成し、`AnimSimulatorManager` コンポーネントを追加して、設定アセットを `Anim Simulator Config` 欄にドラッグします。次に 3 つの UI ルートノード（アクションリスト / スキングループリスト / プログレスバービュー）をつなぎます。`Player Camera` を空にするとメインカメラを使います。Demo の設定済み `AnimSimulatorManagerBase` プレハブをそのまま使うのがいちばん簡単です。
 
-設定をすぐ確かめたい場合は、`Auto Start Test` にチェックを入れ、`Test Actor Name` にキャラクターフォルダーから見たプレハブの相対パス（例：`Actor_Test_1/Actor_Test_1`）を入力して Play すると、シミュレーターが自動で開始してそのキャラクターを読み込みます。ビルド後も有効なので、本番ではチェックを外してください。
+設定をすぐ確かめたい場合は、`Auto Start Test` にチェックを入れ、`Test Actor Name` にキャラクターフォルダーから見たプレハブの相対パス（例：`Actor_Test_1/Actor_Test_1`）を入力して Play すると（`Test Actor Reference` が設定されている場合はそちらが優先されるので、先に空にしてください。Demo のプレハブでは設定済みです）、シミュレーターが自動で開始してそのキャラクターを読み込みます。ビルド後も有効なので、本番ではチェックを外してください。
 
 ### 6. ランタイム API
 本番では自分のゲームコードから操作します。`Instance` は**自動生成されない**ので、シーンに `AnimSimulatorManager` が先に存在している必要があります。

@@ -1804,6 +1804,59 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
         }
 
+        // 松手后、动作还没停的那一会儿里，动画被全清掉、角色隐藏、退场或换掉：动作照样结束，等着的自动触发不被堵住
+        [UnityTest]
+        public IEnumerator Driven_InterruptedWhileEnding_EndsAndAutoPlays(
+            [Values("clear", "hide", "exit", "replace")] string how, [Values("drag", "settle", "rotate", "press")] string kind)
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var action = Action("driven", kind == "rotate" ? EAnimActionOperationType.Rotate :
+                kind == "press" ? EAnimActionOperationType.Press : EAnimActionOperationType.Drag);
+            action.dampingTime = 0.2f;
+            if (kind == "settle") action.dragSettleThreshold = 0.5f;
+            var player = CreatePlayer(Action("auto"), action);
+            player.SetSelectedAnimAction(action);
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 0.4f);
+            var actor = AddActor();
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.up * 0.3f);
+            _manager.HandleLeftClick(true);
+            PointAt(kind == "rotate" ? Vector3.right * 0.3f : Vector3.up * 0.6f);
+            yield return Frames(2);
+            _manager.HandleLeftClick(false);
+            PointAt(Vector3.right * 3f);
+            CollectionAssert.AreEqual(new[] { "driven" }, _started);
+            Assert.IsNotNull(player.AnimActionCurrent, "还在收尾");
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return Frames(2);
+
+            if (how == "clear") _animator.ClearAllAnim();
+            else if (how == "hide") actor.FadeOut();
+            else if (how == "exit") _animator.DestroyAnim(out _);
+            else
+            {
+                Object.DestroyImmediate(_animator.gameObject);
+                CreatePlayer(Action("auto"));
+            }
+            if (how == "hide" || how == "exit")
+            {
+                yield return new WaitForSeconds(2.5f);
+                Assert.IsNull(player.AnimActionCurrent, "隐藏期间也照常结束");
+                CollectionAssert.AreEqual(new[] { "driven" }, _started);
+                if (how == "hide") actor.FadeIn();
+                else _animator.AddAnimState("idle");
+            }
+            yield return WaitUntil(() => _started.Count > 1);
+            yield return new WaitForSeconds(0.8f);
+            CollectionAssert.AreEqual(new[] { "driven", "auto" }, _started);
+            _manager.TryGetProgressValue("exp", out float exp);
+            Assert.AreEqual(10f, exp);
+            CollectionAssert.IsEmpty((ICollection)typeof(AnimSimulatorManager)
+                .GetField("_animActionPlayerPlayingList", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager));
+        }
+
         // 松手后马上又按在同一个播放器上：离上次起播不到最小间隔的没有反应，过了的重新起播，都不接着拖原来那次
         [UnityTest]
         public IEnumerator Drag_PressedAgainWhileEnding_NotContinued()

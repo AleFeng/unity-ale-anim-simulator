@@ -988,6 +988,134 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(55f, Value("exp"));
         }
 
+        // 高的那条是随机类型、次数用完了：接着播低的，它的提示圈当场消失
+        [UnityTest]
+        public IEnumerator Auto_HighRandomUsedUp_PlaysLow_HidesTip()
+        {
+            var plays = HighLow();
+            plays[0].animActionSelectType = EAnimActionSelectType.Random;
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", plays) };
+            CreateManager(true);
+            CreatePlayer(Action("low"));
+            var action = Action("high");
+            action.randomTypePlayLimit = 1;
+            var high = CreateHighPlayer(action);
+            FakeActionPlayer.Set(high, "animActionPlayerType", EAnimActionPlayerType.Random);
+            yield return Frames(3);
+            // 用满的那次广播时、「开始」事件里都再通知一次条件变化：不能多播或漏播
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => AnimSimulatorManager.NotifyConditionInputsChanged();
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 255f);
+                yield return new WaitForSeconds(1f);
+            }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            CollectionAssert.AreEqual(new[] { "high", "low", "low" }, _started);
+            Assert.AreEqual(55f, Value("exp"));
+
+            var lists = (Dictionary<AnimActionPlayer, UIAnimActionList>)typeof(AnimSimulatorManager)
+                .GetField("_animActionPlayerToUIListDic", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager);
+            var isFadeIn = typeof(UIAnimActionList).GetField("_isFadeIn", BindingFlags.Instance | BindingFlags.NonPublic);
+            foreach (var pair in lists)
+                Assert.AreEqual(pair.Key != high, isFadeIn.GetValue(pair.Value), pair.Key.ActionPlayerName);
+        }
+
+        // 角色隐藏期间几条都等着：恢复后按消耗从大到小，各播一次
+        [UnityTest]
+        public IEnumerator Auto_SeveralWaitWhileHidden_PlayInOrderOfCost([Values(false, true)] bool isSamePlayer)
+        {
+            var names = new[] { "60", "100", "30" }; // 故意不按大小配
+            var plays = new List<ActionPlayConfig>();
+            foreach (string cost in names)
+            {
+                var play = Play(EAnimActionPlayType.Auto, float.Parse(cost), float.Parse(cost));
+                play.actionPlayerName = isSamePlayer ? "fake" : cost;
+                play.actionPlayCount = 1;
+                plays.Add(play);
+            }
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", plays.ToArray()) };
+            CreateManager();
+            _animator = FakeAnimator.Create();
+            if (isSamePlayer) FakeActionPlayer.Create(_animator, Action("a"));
+            else
+                foreach (string cost in names)
+                {
+                    var player = FakeActionPlayer.Create(_animator, Action(cost));
+                    player.gameObject.SetActive(false);
+                    FakeActionPlayer.Set(player, "actionPlayerName", cost);
+                    player.gameObject.SetActive(true);
+                }
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", _animator);
+            yield return Frames(3);
+            var values = new List<float>();
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => values.Add(Value("exp"));
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                actor.FadeOut();
+                _manager.ModifyProgressBars("exp", 190f);
+                yield return new WaitForSeconds(0.3f);
+                CollectionAssert.IsEmpty(_started);
+                actor.FadeIn();
+                yield return new WaitForSeconds(1f);
+            }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            CollectionAssert.AreEqual(new[] { 90f, 30f, 0f }, values);
+            if (!isSamePlayer) CollectionAssert.AreEqual(new[] { "100", "60", "30" }, _started);
+        }
+
+        // 等着的时候每帧都要问一遍，不能产生内存分配：全锁着、正忙、隐藏着、不在场，两条进度条一起等
+        [UnityTest]
+        public IEnumerator Auto_Waiting_DoesNotAllocate([Values("locked", "busy", "hidden", "absent")] string reason)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", HighLow()), ActionBar("exp2", HighLow()) };
+            CreateManager();
+            CreatePlayer(reason == "locked" ? LockedAction("low", "none", 1f) : Action("low"));
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", _animator);
+            yield return Frames(3);
+            if (reason == "busy") PlayBusy(_animator.GetComponentInChildren<AnimActionPlayer>(), Action("busy", EAnimActionOperationType.Drag));
+            if (reason == "hidden") actor.FadeOut();
+            if (reason == "absent") Object.DestroyImmediate(_animator.GetComponentInChildren<AnimActionPlayer>().gameObject);
+            _started.Clear();
+            _manager.ModifyProgressBars("exp", 105f);
+            _manager.ModifyProgressBars("exp2", 105f);
+            yield return Frames(5);
+            CollectionAssert.IsEmpty(_started);
+
+            var bar = _manager.GetProgressBar<UIActionProgressBar>("exp");
+            var bar2 = _manager.GetProgressBar<UIActionProgressBar>("exp2");
+            Assert.That(() => { bar.TickAutoPlay(_manager); bar2.TickAutoPlay(_manager); },
+                UnityEngine.TestTools.Constraints.ConstraintExtensions.AllocatingGCMemory(Is.Not));
+        }
+
+        // 等正忙的播放器期间，条件悄悄变成不满足（SetInfo 写进度不通知）：不算试过，之后解锁了照样触发
+        [UnityTest]
+        public IEnumerator Auto_LockedSilentlyWhileWaiting_PlaysWhenUnlocked()
+        {
+            var gate = ActionBar("gate");
+            _config.actionProgressBarConfigs = new[] { gate, ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(LockedAction("auto", "gate", 10f));
+            yield return Frames(2);
+            PlayBusy(player, Action("busy", EAnimActionOperationType.Drag));
+            _started.Clear();
+            _manager.ModifyProgressBars("gate", 10f);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return Frames(3);
+            _manager.GetProgressBar<UIActionProgressBar>("gate").SetInfo(gate, 0);
+            player.StopCurrentAnimAction();
+            yield return new WaitForSeconds(1.2f);
+            CollectionAssert.IsEmpty(_started);
+
+            _manager.ModifyProgressBars("gate", 10f);
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.AreEqual(new[] { "auto" }, _started);
+            Assert.AreEqual(10f, Value("exp"));
+        }
+
         // 顶在上限时再加，读数没变，不算改过；先降下来再加上去的算
         [UnityTest]
         public IEnumerator Auto_AtLimit_AddedMore_StaysOnce()
@@ -1120,16 +1248,19 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(50f, Value("exp"));
         }
 
-        // 退场后留着不销毁的，也算隐藏着
+        // 退场后留着不销毁的，也算隐藏着，之后又清一遍动画的也一样：不自动触发，也点不动
         [UnityTest]
-        public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain()
+        public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain([Values(false, true)] bool isCleared)
         {
             _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
             CreateManager();
-            CreatePlayer(Action("auto"));
+            var player = CreatePlayer(Action("auto"));
+            player.SetSelectedAnimAction(Action("click"));
             yield return Frames(2);
 
             _animator.DestroyAnim(out _);
+            if (isCleared) _animator.ClearAllAnim();
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
             _manager.ModifyProgressBars("exp", 100f);
             yield return new WaitForSeconds(0.3f);
             CollectionAssert.IsEmpty(_started);

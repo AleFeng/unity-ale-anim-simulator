@@ -520,6 +520,25 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(1, _animator.Calls.Count(x => x == "Clear:body"));
         }
 
+        // 淡出途中又淡入，清动画触发的事件里还要求了一次淡出：以外层的淡入为准，之后再要求淡出的照常淡出
+        [UnityTest]
+        public IEnumerator FadeAnimator_FadeOutAskedInClearEvent_NextFadeOutWorks()
+        {
+            _animator = FakeAnimator.Create();
+            yield return null;
+            _animator.FadeAnimator(true);
+            yield return new WaitForSeconds(0.1f);
+            _animator.FadeDuration = 0.3f;
+            _animator.FadeAnimator(false);
+            _animator.OnClear = () => { _animator.OnClear = null; _animator.FadeAnimator(false); };
+            _animator.FadeAnimator(true);
+            Assert.IsNull(_animator.OnClear);
+            _animator.FadeAnimator(false);
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.IsFalse(_animator.Body.gameObject.activeSelf);
+        }
+
         // 临时隐藏到一半退场：改成淡完清掉动画
         [UnityTest]
         public IEnumerator DestroyAnim_WhileHiding_ClearsAnim()

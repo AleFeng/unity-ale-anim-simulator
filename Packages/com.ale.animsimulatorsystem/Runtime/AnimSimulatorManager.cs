@@ -26,7 +26,7 @@ namespace Ale.AnimSimulatorSystem
     {
         #region 条件系统 接线
         /// <summary>
-        /// 条件输入已变化。动作解锁条件依赖的是进度条读数，读数一变就广播一次，
+        /// 条件输入已变化。动作解锁条件依赖的是进度条读数，读数一变就广播一次；随机动作的次数用完时也广播，
         /// 由 <see cref="UIAnimActionList"/> 之类的使用方重新求值。
         ///
         /// <para>取代了旧实现里「条件不满足时登记回调、以 <c>GetHashCode()</c> 为键回查」那套：
@@ -37,7 +37,7 @@ namespace Ale.AnimSimulatorSystem
 
         /// <summary>
         /// 通知「条件的输入变了」：让动作列表、动作进度条重新判定一遍。
-        /// <para>进度条读数变化时本系统会自己通知；条件若还依赖外部数据（经 <see cref="RegisterConditionService{T}"/>
+        /// <para>进度条读数变化、随机动作的次数用完时，本系统会自己通知；条件若还依赖外部数据（经 <see cref="RegisterConditionService{T}"/>
         /// 注入的姿势、服装标签等），或「新动作」的判定结果变了，由外部在变化后调用。</para>
         /// </summary>
         public static void NotifyConditionInputsChanged() => OnConditionInputsChanged?.Invoke();
@@ -2013,7 +2013,7 @@ namespace Ale.AnimSimulatorSystem
 
         #region 测试功能
         [Header("测试功能")] 
-        [Tooltip("是否在 Start 时自动播放测试用动作。")]
+        [Tooltip("启用时自动开始模拟器，并加载上面的测试用角色与背景。打包后同样生效。")]
         [SerializeField] private bool autoStartTest;
         #endregion
     }

@@ -1770,7 +1770,9 @@ namespace Ale.AnimSimulatorSystem
         {
             if (_animActionCurrent != null && _animActionCurrent.actionOperationType == EAnimActionOperationType.Click &&
                 !_animActionCurrent.isLoop && !animator.WillAnimContinue(_animDataCurrent))
-                StopCurrentAnimAction();
+                // 外部回调抛异常时，排在后面的播放器照样要收到通知
+                try { StopCurrentAnimAction(); }
+                catch (Exception e) { Debug.LogException(e, this); }
         }
 
         #region 动画动作 停止：快速连点保护，限制最小时长。

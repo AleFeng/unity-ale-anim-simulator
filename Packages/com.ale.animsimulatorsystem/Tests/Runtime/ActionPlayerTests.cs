@@ -945,6 +945,27 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsNull(other.AnimActionCurrent);
         }
 
+        // 几个播放器都在播时清掉，前一个的完成回调抛了异常：报出来，后面的照样结束
+        [UnityTest]
+        public IEnumerator Click_ClearAllAnim_CallbackThrows_OthersStillEnd()
+        {
+            _animator = FakeAnimator.Create();
+            var players = new[] { FakeActionPlayer.Create(_animator), FakeActionPlayer.Create(_animator) };
+            for (int i = 0; i < players.Length; i++)
+            {
+                FakeActionPlayer.Set(players[i], "animTrackSubDefault", i);
+                players[i].SetSelectedAnimAction(Action("a" + i));
+            }
+            yield return null;
+            foreach (var player in players)
+                Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => throw new InvalidOperationException("host")));
+
+            LogAssert.Expect(LogType.Exception, "InvalidOperationException: host");
+            LogAssert.Expect(LogType.Exception, "InvalidOperationException: host");
+            _animator.ClearAllAnim();
+            foreach (var player in players) Assert.IsNull(player.AnimActionCurrent);
+        }
+
         // 循环的点击动作不会卡住，清掉时不动它：完成回调照原来的时间来
         [UnityTest]
         public IEnumerator LoopClick_ClearAllAnim_NotEnded()
