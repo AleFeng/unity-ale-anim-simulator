@@ -525,6 +525,8 @@ namespace Ale.AnimSimulatorSystem
         private bool _isAnimActionPlaying;
         // 当前动作是否由玩家按下起播
         private bool _isStartedByPlayer;
+        // 玩家正按下、还在起播途中时，光标的世界坐标；平时为 null。起播时就据此记下是玩家按的，外部的回调与事件抛异常也不会漏记
+        private Vector3? _pressingWorldPos;
         
         /// <summary>
         /// 动作完成事件
@@ -622,15 +624,15 @@ namespace Ale.AnimSimulatorSystem
             // 随机模式：播哪一条不由玩家挑，当场随机抽一条。
             // 这类播放器的动作列表从不铺开，_animActionSelected（由列表焦点同步而来）自然也就不该参与。
             // 其余播放 当前选中的 动画动作，没有选中时播不成。
-            bool isPlayed = animActionPlayerType == EAnimActionPlayerType.Random
-                ? PlayRandomAnimAction(onActionComplete, onActionStart)
-                : PlayAnimAction(_animActionSelected, onActionComplete, onActionStart);
-            if (isPlayed)
+            var pressingPrev = _pressingWorldPos; // 旧动作的完成回调里可能又进来一次，还原成外面那次的
+            _pressingWorldPos = ToPlayerDepth(cursorWorldPos);
+            try
             {
-                _isStartedByPlayer = true;
-                _dragPressWorldPos = ToPlayerDepth(cursorWorldPos);
+                return animActionPlayerType == EAnimActionPlayerType.Random
+                    ? PlayRandomAnimAction(onActionComplete, onActionStart)
+                    : PlayAnimAction(_animActionSelected, onActionComplete, onActionStart);
             }
-            return isPlayed;
+            finally { _pressingWorldPos = pressingPrev; }
         }
     
         /// <summary>
@@ -724,12 +726,13 @@ namespace Ale.AnimSimulatorSystem
                 }
             );
             if (!isPlayed) return false;
-            if (IsEndedWhilePlaying(animData, animData)) return true;
+            // 在起播触发的后端事件里就结束或换掉了，动画已由 StopAnim 停掉。下同
+            if (_animDataCurrent != animData) return true;
             // 联动动画同时起播。不挂完成回调：动作何时结束只由主动画决定。
             foreach (var linkedData in _linkedAnimDatasCurrent.ToArray())
             {
                 animator.PlayAnim(linkedData);
-                if (IsEndedWhilePlaying(animData, linkedData)) return true;
+                if (_animDataCurrent != animData) return true;
             }
 
             // 如果是 循环模式，启动 协程 在动画完成后调用 动作完成事件回调
@@ -744,16 +747,6 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
         
-        /// <summary>
-        /// 动作是否在刚才那条动画起播触发的后端事件里就结束或换掉了。那时动画还没登记，停不到，在这里补停。
-        /// </summary>
-        private bool IsEndedWhilePlaying(AnimData animDataMain, AnimData animDataPlayed)
-        {
-            if (_animDataCurrent == animDataMain) return false;
-            if (animator) animator.StopAnim(animDataPlayed);
-            return true;
-        }
-
         /// <summary>
         /// 协程 播放动画-普通模式（循环）延迟后调用 动作完成事件回调。
         /// 循环动画 会持续播放，不会自动调用 动作完成事件回调。因此，等待延迟时间后，直接调用 动作完成事件回调。
@@ -1165,7 +1158,7 @@ namespace Ale.AnimSimulatorSystem
             // 播放动画
             var animData = _animDataCurrent;
             if (!animator.PlayAnim(animData)) return false;
-            if (IsEndedWhilePlaying(animData, animData)) return true;
+            if (_animDataCurrent != animData) return true;
             // 联动动画同样交给玩家驱动进度
             foreach (var linkedData in _linkedAnimDatasCurrent.ToArray())
             {
@@ -1174,7 +1167,7 @@ namespace Ale.AnimSimulatorSystem
                 linkedData.isProgressDriven = true;
                 linkedData.progressCovered = _animProgressDampingCurrent;
                 animator.PlayAnim(linkedData);
-                if (IsEndedWhilePlaying(animData, linkedData)) return true;
+                if (_animDataCurrent != animData) return true;
             }
             return true;
         }
@@ -1636,11 +1629,11 @@ namespace Ale.AnimSimulatorSystem
             
             // 标记为正在播放 动画动作
             _isAnimActionPlaying = true;
-            _isStartedByPlayer = false;
+            _isStartedByPlayer = _pressingWorldPos.HasValue;
             _isTakeEffectRaised = false;
             _isDragSettling = _isDragSettlingToEnd = false;
             _dragCursorWorldPos = null;
-            _dragPressWorldPos = null;
+            _dragPressWorldPos = _pressingWorldPos;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 
             PlayCount++;

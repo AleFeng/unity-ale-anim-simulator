@@ -382,6 +382,7 @@ namespace Ale.AnimSimulatorSystem
                 _isExited = false;
                 foreach (var stateOld in _listStateCurrent.ToArray())
                     RemoveAnimState(stateOld);
+                if (_isExited) return; // 上一句触发的事件里又退场了
             }
 
             // 如果状态已存在，则不处理
@@ -628,6 +629,7 @@ namespace Ale.AnimSimulatorSystem
             }
 
             int clearCount = _clearCount;
+            int exitCount = _exitCount;
             // 先占住新状态也要用、且正在显示的渲染器：否则移除旧状态时计数归零，会淡出后从 0 重新淡入，闪一下
             var renderersHeld = new HashSet<Component>();
             foreach (var newState in states)
@@ -644,17 +646,25 @@ namespace Ale.AnimSimulatorSystem
                 // 先移除 不存在的状态
                 foreach (var stateToRemove in statesToRemove)
                     RemoveAnimState(stateToRemove);
-                // 再添加 新的状态
+                // 再添加 新的状态。动作的完成回调里退过场的，剩下的不再加，否则会被当成退场后重新使用
                 foreach (var newState in states)
+                {
+                    if (exitCount != _exitCount) break;
                     AddAnimState(newState);
+                }
             }
             finally
             {
                 // 中途抛异常也要放开，否则这个渲染器再也不会淡出。
                 // 动作的完成回调里清空过的，占的那一次已经没了，再放开的就是清空后新加的状态
                 if (clearCount == _clearCount)
+                {
                     foreach (var rendererComp in renderersHeld)
                         ReleaseRenderer(rendererComp);
+                    // 途中退场、当场又加了状态的：占住期间不算第一次使用，没有淡入，在这里补上
+                    foreach (var rendererComp in renderersHeld)
+                        if (!IsHiding && _waitingRenderers.Contains(rendererComp)) FadeAnimator(true, rendererComp);
+                }
             }
         }
 
@@ -785,6 +795,9 @@ namespace Ale.AnimSimulatorSystem
         // 轨道ID:播放令牌。每次成功播放自增，供外部判定「我发起的那次播放是否仍在进行」。
         private readonly Dictionary<int, int> _trackToPlayToken = new Dictionary<int, int>();
         private int _playTokenNext;
+
+        // 正在交给后端起播、还没登记到轨道上的动画数据:要登记进的列表。起播触发的后端事件里来停它的，从这里拿掉，起播返回后当场停
+        private readonly Dictionary<AnimData, List<AnimData>> _startingAnims = new Dictionary<AnimData, List<AnimData>>();
 
         /// <summary>
         /// 取某条轨道当前的播放令牌。0 表示该轨道上没有由本类发起的播放。
@@ -945,7 +958,9 @@ namespace Ale.AnimSimulatorSystem
             }
             // 检查，是否 已经在播放 该动画数据。
             // 引用地址作为唯一标识：外部调用接口时一般会 new 一份新数据，引用地址是唯一的。
-            if (animDataListPlaying.Contains(animData)) return true;
+            // 正在起播的也算；列表已经换新的不算，那是在起播事件里清空或移除后又加回来的。
+            if (animDataListPlaying.Contains(animData) ||
+                _startingAnims.TryGetValue(animData, out var listStarting) && listStarting == animDataListPlaying) return true;
 
             WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
 
@@ -960,7 +975,10 @@ namespace Ale.AnimSimulatorSystem
             int clearCount = _clearCount;
             int index = animDataListPlaying.Count;
             if (index == 0) _trackToRenderer[trackIndex] = rendererParam; // 先记归属，在那里清空才清得到它
-            if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false;
+            _startingAnims[animData] = animDataListPlaying;
+            bool isStopped;
+            try { if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false; }
+            finally { isStopped = !_startingAnims.Remove(animData); }
             if (clearCount != _clearCount) return true;
 
             // 记录 新动画 与 轨道归属、并推进播放令牌。轨道已经换给别的状态的不记，免得盖掉人家的
@@ -968,13 +986,15 @@ namespace Ale.AnimSimulatorSystem
             {
                 // 插播的排在它上面，播完接着恢复它
                 bool isCovered = animDataListPlaying.Count > index;
-                animDataListPlaying.Insert(Mathf.Min(index, animDataListPlaying.Count), animData);
+                if (!isStopped) animDataListPlaying.Insert(Mathf.Min(index, animDataListPlaying.Count), animData);
                 if (!isCovered)
                 {
                     _trackToRenderer[trackIndex] = rendererParam;
-                    _trackToPlayToken[trackIndex] = ++_playTokenNext;
+                    if (isStopped) StopTrackTop(trackIndex, animDataListPlaying);
+                    else _trackToPlayToken[trackIndex] = ++_playTokenNext;
                 }
             }
+            if (isStopped) return true;
 
             // 非循环播放时，注册 动画完成的回调
             if (animData.isLoop == false)
@@ -1007,6 +1027,9 @@ namespace Ale.AnimSimulatorSystem
             // 取消可能仍在计时的 单次播放完成回调
             CancelOnceComplete(animData);
 
+            // 还在起播、没登记：PlayAnimImmediate 会接着停掉它
+            if (_startingAnims.Remove(animData)) return;
+
             // 获取 当前轨道上 正在播放的动画列表
             int trackIndex = animData.AnimTrack;
             if (!_trackToAnimDataListPlayingMap.TryGetValue(trackIndex, out var animDataListPlaying)) return;
@@ -1020,16 +1043,23 @@ namespace Ale.AnimSimulatorSystem
             // 移除的是被压住的那条：轨道上播的是别的动画，不能动它
             if (index < animDataListPlaying.Count) return;
 
+            StopTrackTop(trackIndex, animDataListPlaying);
+        }
+
+        /// <summary>停掉轨道上正在播的那条：<paramref name="animDataListPlaying"/> 里已经没有它，还压着别的就恢复。</summary>
+        private void StopTrackTop(int trackIndex, List<AnimData> animDataListPlaying)
+        {
             var rendererComp = ResolveTrackRenderer(trackIndex);
             if (!rendererComp) return;
 
-            if (index > 0)
+            if (animDataListPlaying.Count > 0)
             {
-                // 被移除的是栈顶，且栈里还压着别的动画：恢复播放上一条
-                var animDataResume = animDataListPlaying[index - 1];
+                // 栈里还压着别的动画：恢复播放上一条
+                var animDataResume = animDataListPlaying[animDataListPlaying.Count - 1];
+                // 先记令牌：恢复触发的后端事件里可能又停掉它、轨道空出来
+                _trackToPlayToken[trackIndex] = ++_playTokenNext;
                 StopAnimOnRenderer(rendererComp, trackIndex, animDataResume);
                 if (animDataResume.isProgressDriven) SetAnimProgress(trackIndex, animDataResume.progressCovered);
-                _trackToPlayToken[trackIndex] = ++_playTokenNext;
             }
             else
             {
@@ -1294,29 +1324,13 @@ namespace Ale.AnimSimulatorSystem
         }
 
         /// <summary>
-        /// 结清全部在途的淡入淡出。
-        /// </summary>
-        /// <param name="complete">
-        /// <c>true</c> = 立刻推到终点：
-        /// 透明度落到目标值，淡出的收尾还会顺带隐藏物体，不会把渲染器停在半透明的中途状态。
-        /// <c>false</c> = 直接掐断，不跑完成回调；仅用于组件销毁——那时再去 <c>SetActive</c> 已无意义，
+        /// 掐断全部在途的淡入淡出，不跑完成回调。仅用于组件销毁——那时再去 <c>SetActive</c> 已无意义，
         /// 且在销毁流程里触发回调本身就有风险。
-        /// </param>
-        private void ClearAllRendererFade(bool complete)
+        /// </summary>
+        private void KillAllRendererFade()
         {
-            if (_dicRendererFadeHandle.Count == 0) return;
-
-            // 先快照：Complete 会同步跑完成回调，而回调里带着 _dicRendererFadeHandle.Remove，
-            // 直接在字典上 foreach 会撞 InvalidOperationException。
-            // 每次新建：停用物体触发的动作完成回调里可能又进到这里，不能共用一张表。
-            foreach (var handle in new List<ToolkitTweenHandle>(_dicRendererFadeHandle.Values))
-            {
-                if (complete) handle.Complete();
-                else handle.Kill();
-            }
-
-            // 推到终点的已各自移除，留下的是完成回调里新登记的，不能清
-            if (!complete) _dicRendererFadeHandle.Clear();
+            foreach (var handle in _dicRendererFadeHandle.Values) handle.Kill();
+            _dicRendererFadeHandle.Clear();
         }
 
         #endregion
@@ -1334,6 +1348,7 @@ namespace Ale.AnimSimulatorSystem
             // 还没应用的初始状态不要了，否则 Start 时又会冒出来
             if (!_isStateReady) _statesBeforeStart = new List<string>();
             _isExited = true;
+            _exitCount++;
 
             // 正淡出的也要等它淡完
             var renderers = new HashSet<Component>(_shownRenderers);
@@ -1358,6 +1373,8 @@ namespace Ale.AnimSimulatorSystem
 
         // 已经退场。之后再加状态时，先丢掉退场前的
         private bool _isExited;
+        // 退场过几次。切换状态途中据此判断剩下的还加不加
+        private int _exitCount;
 
         /// <summary>清除某个渲染器上的全部动画（含循环间隔调度）。</summary>
         private void ClearRenderer(Component rendererParam)
@@ -1381,46 +1398,82 @@ namespace Ale.AnimSimulatorSystem
         // 清空过几次。切换状态途中据此判断占住的渲染器还算不算数
         private int _clearCount;
 
+        // 正在清空各张登记表
+        private bool _isClearing;
+
         /// <summary>清除所有动画与状态。正在播的不循环的点击动作当场结束，照常发完成回调。</summary>
         public void ClearAllAnim()
         {
+            // 清空触发的事件里又清空：外层会接着清完，这里只丢掉事件里刚加的状态、刚排的起播与计时
+            if (_isClearing)
+            {
+                _statesBeforeStart.Clear();
+                ClearAllAnimStartDelay();
+                ClearAllOnceComplete();
+                return;
+            }
+
             // 移除所有状态
             _listStateCurrent.Clear();
             // 还没 Start 就退了场的照旧为空，否则初始状态又会冒出来
             if (!_isExited) _statesBeforeStart = null;
             _waitingRenderers.Clear();
 
-            // 清除所有 挂起中的 起播延时 与 单次完成计时
-            ClearAllAnimStartDelay();
-            ClearAllOnceComplete();
+            // 清动画触发的事件里增删的状态，当场应用的话登记到一半又会被清掉：像 Start 之前那样先记着，清完再应用
+            bool isStateReady = _isStateReady;
+            if (isStateReady)
+            {
+                _isClearing = true;
+                _isStateReady = false;
+                _statesBeforeStart = new List<string>();
+            }
+            try
+            {
+                // 清除所有 挂起中的 起播延时 与 单次完成计时
+                ClearAllAnimStartDelay();
+                ClearAllOnceComplete();
 
-            // 默认渲染器
-            ClearRenderer(DefaultRenderer);
+                // 默认渲染器
+                ClearRenderer(DefaultRenderer);
 
-            // 其他渲染器。遍历副本：清动画会同步触发后端自己的事件，那里可能又增删状态
-            foreach (var rendererComp in new List<Component>(_dicRendererUsageCount.Keys))
-                ClearRenderer(rendererComp);
-            // 用 PlayAnim 指定渲染器播的，不一定进过状态
-            foreach (var rendererComp in new List<Component>(_trackToRenderer.Values))
-                ClearRenderer(rendererComp);
-            _dicRendererUsageCount.Clear();
-            _clearCount++;
-            // 上面清动画触发的事件里可能又排了新的，不停掉的话之后没有谁停得了它
-            foreach (var kv in _dicRendererTrackToLoopHandle)
-                foreach (var kvTrack in kv.Value)
-                    kvTrack.Value.Kill();
-            _dicRendererTrackToLoopHandle.Clear();
+                // 其他渲染器。遍历副本：清动画会同步触发后端自己的事件，那里可能又在别的渲染器上起播
+                foreach (var rendererComp in new List<Component>(_dicRendererUsageCount.Keys))
+                    ClearRenderer(rendererComp);
+                // 用 PlayAnim 指定渲染器播的，不一定进过状态
+                foreach (var rendererComp in new List<Component>(_trackToRenderer.Values))
+                    ClearRenderer(rendererComp);
+                _dicRendererUsageCount.Clear();
+                _clearCount++;
+                foreach (var kv in _dicRendererTrackToLoopHandle)
+                    foreach (var kvTrack in kv.Value)
+                        kvTrack.Value.Kill();
+                _dicRendererTrackToLoopHandle.Clear();
 
-            // 清除 轨道记录
-            _dicTrackToAnimNameLooping.Clear();
-            _trackToAnimDataListPlayingMap.Clear();
-            _trackToRenderer.Clear();
-            _trackToPlayToken.Clear();
+                // 清除 轨道记录
+                _dicTrackToAnimNameLooping.Clear();
+                _trackToAnimDataListPlayingMap.Clear();
+                _trackToRenderer.Clear();
+                _trackToPlayToken.Clear();
+            }
+            finally
+            {
+                _isStateReady = isStateReady;
+                _isClearing = false;
+            }
+
+            // 在途的淡入淡出也要结清：它会持续向渲染器写透明度，其完成回调还会再清一次动画。
+            // 先取出来：加状态时新排的淡入不能一起推到终点。
+            var fades = new List<ToolkitTweenHandle>(_dicRendererFadeHandle.Values);
+            if (isStateReady)
+            {
+                var statesAdded = _statesBeforeStart.ToArray();
+                _statesBeforeStart = null;
+                SwitchAnimStateArray(statesAdded);
+            }
 
             // 下面两步会触发动作的完成回调，里面可能又加状态、起播，所以都要等全部清完。
-            // 在途的淡入淡出也要结清：它会持续向渲染器写透明度，其完成回调还会再清一次动画。
             // 推到终点而非掐断，避免把渲染器停在半透明的中途状态。
-            ClearAllRendererFade(complete: true);
+            foreach (var handle in fades) handle.Complete();
             OnAllAnimCleared?.Invoke();
         }
 
@@ -1484,7 +1537,7 @@ namespace Ale.AnimSimulatorSystem
         {
             ClearAllAnimStartDelay();
             ClearAllOnceComplete();
-            ClearAllRendererFade(complete: false);
+            KillAllRendererFade();
 
             foreach (var kv in _dicRendererTrackToLoopHandle)
                 foreach (var kvTrack in kv.Value)

@@ -1995,6 +1995,58 @@ namespace Ale.AnimSimulatorSystem.Tests
             yield return WaitUntil(() => player.AnimActionCurrent == null);
         }
 
+        // 「开始」事件的订阅者抛异常、玩家还按着：进度条够了也不顶掉它，进度不扣；松手做完再触发，到那时才扣
+        [UnityTest]
+        public IEnumerator Driven_StartedEventThrows_AutoWaitsUntilReleased(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values(false, true)] bool isThrow)
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var held = Action("held", type);
+            held.pressModeAnimPressSpeed = 10f;
+            var player = CreatePlayer(Action("auto"));
+            player.SetSelectedAnimAction(held);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => { if (isThrow) throw new InvalidOperationException("host"); };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                if (isThrow) Assert.Throws<InvalidOperationException>(() => _manager.HandleLeftClick(true));
+                else _manager.HandleLeftClick(true);
+            }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            yield return new WaitForSeconds(0.3f); // 按压的已经按到底、生效了
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreSame(held, player.AnimActionCurrent, "还按着");
+            _manager.TryGetProgressValue("exp", out float value);
+            Assert.AreEqual(60f, value);
+
+            _manager.HandleLeftClick(false);
+            yield return WaitUntil(() => _started.Count > 1);
+            CollectionAssert.AreEqual(new[] { "held", "auto" }, _started);
+            _manager.TryGetProgressValue("exp", out value);
+            Assert.AreEqual(10f, value);
+        }
+
+        // 按下时顶替旧动作，旧动作的完成回调里又按了一次同一个播放器：新动作仍算玩家按着的
+        [UnityTest]
+        public IEnumerator Drag_PressedAgainInReplacedCallback_StillHeld()
+        {
+            CreateManager();
+            var player = CreatePlayer(Action("loop"));
+            var drag = Action("drag", EAnimActionOperationType.Drag);
+            player.SetSelectedAnimAction(drag);
+            yield return null;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, x => Assert.IsFalse(x.OnLeftClickDown(Vector3.zero)));
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            Assert.AreSame(drag, player.AnimActionCurrent);
+            Assert.IsTrue(player.IsBusy);
+        }
+
         // 松手后还没收尾完，又在同一条动作上按下，这时抛异常：这次松手也收得到，完成回调来一次
         [UnityTest]
         public IEnumerator StartedEventThrows_WhilePreviousEnding_ReleaseStillEnds(
