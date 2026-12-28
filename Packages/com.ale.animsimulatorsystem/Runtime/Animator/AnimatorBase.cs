@@ -1124,7 +1124,7 @@ namespace Ale.AnimSimulatorSystem
         private readonly HashSet<Component> _clearingRenderers = new HashSet<Component>();
 
         /// <summary>
-        /// 淡入/淡出渲染器（补间其整体透明度）。途中反过来的，从当时的透明度接着走，时长不变。
+        /// 淡入/淡出渲染器（补间其整体透明度）。途中反过来的，从当时的透明度接着走，时长不变；已经在淡入又要淡入的，照原来的走完。
         /// </summary>
         /// <param name="isFadeIn">是否为淡入</param>
         /// <param name="rendererParam">目标渲染器，为空时使用默认渲染器</param>
@@ -1140,19 +1140,23 @@ namespace Ale.AnimSimulatorSystem
             if (!isFadeIn && clearAnimOnFadeOut && _clearingRenderers.Contains(rendererParam) &&
                 _dicRendererFadeHandle.TryGetValue(rendererParam, out var handleClearing) && handleClearing.IsActive) return;
 
+            // 已经在淡入又要淡入的，也照原来的走完。还有等着恢复、等着补播的除外，那些要往下走
+            if (isFadeIn && !IsHiding && _shownRenderers.Contains(rendererParam) && !_waitingRenderers.Contains(rendererParam) &&
+                _dicRendererFadeHandle.TryGetValue(rendererParam, out var handleShowing) && handleShowing.IsActive)
+            {
+                _hiddenRenderers.Remove(rendererParam);
+                rendererParam.gameObject.SetActive(true);
+                return;
+            }
+
             // 被打断的淡出原本要清动画：当场清掉，免得旧动画留到之后。
             // 赶在取旧句柄之前：清动画会触发后端自己的事件，那里可能又登记了新的一次
             bool isClearing = _clearingRenderers.Remove(rendererParam) && _dicRendererFadeHandle.ContainsKey(rendererParam);
             bool isInterrupted = isClearing && (isFadeIn || !clearAnimOnFadeOut);
             if (isInterrupted) ClearRenderer(rendererParam);
 
-            if (_dicRendererFadeHandle.TryGetValue(rendererParam, out var handleFadeCur))
-            {
-                // 已经在淡入又要淡入的，直接到全显
-                if (isFadeIn && _shownRenderers.Contains(rendererParam)) handleFadeCur.Complete();
-                // 其余的从现在的透明度接着走，收尾由新的这次做
-                else handleFadeCur.Kill();
-            }
+            // 从现在的透明度接着走，收尾由新的这次做
+            if (_dicRendererFadeHandle.TryGetValue(rendererParam, out var handleFadeCur)) handleFadeCur.Kill();
 
             if (isFadeIn) _shownRenderers.Add(rendererParam);
             else _shownRenderers.Remove(rendererParam);
@@ -1257,7 +1261,7 @@ namespace Ale.AnimSimulatorSystem
             _waitingRenderers.RemoveWhere(x => !x);
             _shownRenderers.RemoveWhere(x => !x);
             var renderers = new HashSet<Component>(_hiddenRenderers);
-            renderers.UnionWith(_waitingRenderers); // 两边都有的只能淡入一次，第二次会直接跳到全显
+            renderers.UnionWith(_waitingRenderers);
             bool isRecorded = renderers.Count > 0;
             if (!isRecorded)
             {
@@ -1279,7 +1283,7 @@ namespace Ale.AnimSimulatorSystem
         /// 结清全部在途的淡入淡出。
         /// </summary>
         /// <param name="complete">
-        /// <c>true</c> = 立刻推到终点（与 <see cref="FadeAnimator"/> 内部处理旧句柄的做法一致）：
+        /// <c>true</c> = 立刻推到终点：
         /// 透明度落到目标值，淡出的收尾还会顺带隐藏物体，不会把渲染器停在半透明的中途状态。
         /// <c>false</c> = 直接掐断，不跑完成回调；仅用于组件销毁——那时再去 <c>SetActive</c> 已无意义，
         /// 且在销毁流程里触发回调本身就有风险。

@@ -633,6 +633,25 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(exit == "FadeOut" ? 0 : 1, _animator.Calls.Count(x => x.StartsWith("Clear:")));
         }
 
+        // 淡入到一半又要求淡入：照原来的走完，不跳到全显，也不重新计时。之后反过来照常从当时的透明度降
+        [UnityTest]
+        public IEnumerator FadeInAskedAgain_KeepsTiming([Values(false, true)] bool isReversed, [Values(false, true)] bool isBodySelf)
+        {
+            _animator = FakeAnimator.Create(false, isBodySelf, new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
+            _animator.FadeDuration = 0.8f;
+            yield return new WaitForSeconds(0.1f); // 躲开刚加载完卡顿的那一帧
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.4f);
+
+            float alpha = HalfAlpha(_animator.Body);
+            _animator.FadeAnimator(true);
+            _animator.FadeAnimator(true);
+            if (isReversed) _animator.DestroyAnim(out _);
+            // 只剩一半：重新计时的话，到这时还没淡完
+            yield return AssertFades(_animator.Body, alpha, !isReversed, isReversed ? 1f : 0.6f);
+            Assert.AreEqual(isReversed ? 1 : 0, _animator.Calls.Count(x => x.StartsWith("Clear:")));
+        }
+
         // 淡出到一半反过来：从当时的透明度升到 1，物体不停用。原本要清动画的当场清掉，只是隐藏的留着
         [UnityTest]
         public IEnumerator FadeOutReversed_RisesFromCurrentAlpha([Values(false, true)] bool isClear, [Values(false, true)] bool isBodySelf)
