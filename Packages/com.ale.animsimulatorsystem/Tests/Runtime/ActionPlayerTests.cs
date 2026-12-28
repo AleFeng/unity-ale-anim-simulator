@@ -890,6 +890,81 @@ namespace Ale.AnimSimulatorSystem.Tests
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
         }
 
+        // 不循环的点击动作播到一半（或还在等起播延时）被 ClearAllAnim 清掉：当场结束，完成回调来一次
+        [UnityTest]
+        public IEnumerator Click_ClearAllAnim_EndsAtOnce([Values(0f, 0.2f)] float startDelay)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            var action = Action("a");
+            action.startDelayTime = startDelay;
+            player.SetSelectedAnimAction(action);
+            yield return null;
+            int completes = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+            yield return null;
+
+            _animator.ClearAllAnim();
+            Assert.AreEqual(1, completes);
+            Assert.IsNull(player.AnimActionCurrent);
+            Assert.IsFalse(player.IsBusy);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1, completes);
+        }
+
+        // 在那个完成回调里又起播的，照常播完，不被清掉：自己接播的，以及换掉另一个也在播的播放器的
+        [UnityTest]
+        public IEnumerator Click_ClearAllAnim_ReplayInCallback_Plays([Values(false, true)] bool isOther)
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            var other = FakeActionPlayer.Create(_animator);
+            FakeActionPlayer.Set(other, "animTrackSubDefault", 1);
+            var next = Action("next");
+            player.SetSelectedAnimAction(Action("a"));
+            other.SetSelectedAnimAction(Action("b"));
+            var target = isOther ? other : player;
+            yield return null;
+            int completes = 0, nextCompletes = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ =>
+            {
+                if (++completes > 1) return;
+                target.SetSelectedAnimAction(next);
+                Assert.IsTrue(target.OnLeftClickDown(Vector3.zero, __ => nextCompletes++));
+            }));
+            Assert.IsTrue(other.OnLeftClickDown(Vector3.zero));
+
+            _animator.ClearAllAnim();
+            Assert.AreEqual(1, completes);
+            Assert.AreSame(next, target.AnimActionCurrent);
+            Assert.AreEqual(0, nextCompletes);
+            Assert.AreNotEqual(0, _animator.GetAnimPlayToken(target.AnimTrackDefault), "新动作的动画没有被清掉");
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(1, nextCompletes);
+            Assert.IsNull(player.AnimActionCurrent);
+            Assert.IsNull(other.AnimActionCurrent);
+        }
+
+        // 循环的点击动作不会卡住，清掉时不动它：完成回调照原来的时间来
+        [UnityTest]
+        public IEnumerator LoopClick_ClearAllAnim_NotEnded()
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator);
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 0.2f);
+            var action = Action("loop");
+            action.isLoop = true;
+            player.SetSelectedAnimAction(action);
+            yield return null;
+            int completes = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => completes++));
+            _animator.ClearAllAnim();
+            Assert.AreEqual(0, completes);
+            Assert.AreSame(action, player.AnimActionCurrent);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1, completes);
+        }
+
         // 盖住它的是没有人松手的按压（自动触发的就是这样）：按到底后一直占着轨道，不能跟着一直等
         [UnityTest]
         public IEnumerator Drag_SettleCoveredByAutoPress_StillEnds()

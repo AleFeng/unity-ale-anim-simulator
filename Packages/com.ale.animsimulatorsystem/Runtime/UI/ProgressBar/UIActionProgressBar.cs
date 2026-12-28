@@ -52,8 +52,8 @@ namespace Ale.AnimSimulatorSystem
                            conditions.Evaluate(AnimSimulatorManager.ConditionContext).Passed;
             if (gameObject.activeSelf != _isAvailable) gameObject.SetActive(_isAvailable);
 
-            // 动作可能解锁了，再试一次
-            _autoPlayLockedPlayer = null;
+            // 动作可能解锁或锁上了，重新判定
+            _autoPlayPlayableMap.Clear();
         }
 
         /// <summary>修改 进度值。条件不满足期间不增加；消耗不受影响。</summary>
@@ -63,8 +63,8 @@ namespace Ale.AnimSimulatorSystem
             bool isByAutoPlayed = _isModifiedByAutoPlayed;
             _isModifiedByAutoPlayed = false;
             if (valueModify > 0f && !_isAvailable) return;
-            // 拖到头还按着晃光标时，会一直以 0 来改，不算改过
-            if (!isByAutoPlayed && valueModify != 0f) _isModifiedByOthers = true;
+            // 读数没变的不算改过：拖到头还按着晃光标时会一直以 0 来改，顶在上限时又往上加
+            if (!isByAutoPlayed && ClampProgressValue(ProgressValueCurrent + valueModify) != ProgressValueCurrent) _isModifiedByOthers = true;
             base.ModifyProgressValue(valueModify);
         }
 
@@ -119,6 +119,7 @@ namespace Ale.AnimSimulatorSystem
             InitProgressValue(progressValue, max);
             // 外部也会用本方法直接写进度，与读档一样：算别处改的，够门槛就触发。管理器建进度条时传的是 0
             if (progressValue > 0) _isAutoPlayPending = _isModifiedByOthers = true;
+            _autoPlayTried = null;
 
             // 订阅放在这里而不是 Awake：管理器初始化时 Canvas 是隐藏的，Awake 不会执行；
             // 条件不满足又会把本物体隐藏，Awake 就永远等不到，进度条再也不会出现。
@@ -146,6 +147,7 @@ namespace Ale.AnimSimulatorSystem
             _loadVersion++;
             _isAutoPlayPending = _isModifiedByOthers = true;
             _autoPlayRetryTime = 0f;
+            _autoPlayTried = null;
         }
 
         /// <summary>各条动作播放配置已播放的次数，与配置的先后一致。</summary>
@@ -184,6 +186,7 @@ namespace Ale.AnimSimulatorSystem
             
             // 只记下来，由 TickAutoPlay 触发：此刻往往正处在某个动作加进度的半途，当场起播会顶掉它
             _isAutoPlayPending = true;
+            _autoPlayTried = null;
         }
 
         #region 自动触发
@@ -192,8 +195,10 @@ namespace Ale.AnimSimulatorSystem
         // 进度比上次触发前少了这么多才算减少。边播边加的是逐帧累加，加回同样多也会差一点。消耗很小的，按消耗的一半算
         private const float AutoPlayDecreaseMin = 0.05f;
 
-        // 进度变过，还没试过自动触发
+        // 要试自动触发：进度变过，或还有跳过的在等
         private bool _isAutoPlayPending;
+        // 试过一次没播成的那条，进度再变之前不重试
+        private ActionPlayConfig _autoPlayTried;
         // 早于此时刻不再试
         private float _autoPlayRetryTime;
         // 进度低于它，才算比上次自动触发前少了
@@ -202,37 +207,49 @@ namespace Ale.AnimSimulatorSystem
         private bool _isModifiedByOthers;
         // 正由自动触发的动作修改进度
         private bool _isModifiedByAutoPlayed;
-        // 要自动触发、却没有动作能播（全锁着，或次数用完了）的播放器。条件变化时清空，换了播放器也对不上，那时再判定
-        private AnimActionPlayer _autoPlayLockedPlayer;
+        // 各条配置的播放器有没有动作能播（全锁着，或次数用完了的没有），免得等着时逐帧判定。条件变化时清空，换了播放器也对不上，那时再判定
+        private readonly Dictionary<ActionPlayConfig, (AnimActionPlayer player, bool isPlayable)> _autoPlayPlayableMap =
+            new Dictionary<ActionPlayConfig, (AnimActionPlayer player, bool isPlayable)>();
+        // 这一帧跳过的：够门槛，却没有动作能播或播放器不在场
+        private readonly HashSet<ActionPlayConfig> _autoPlaySkipped = new HashSet<ActionPlayConfig>();
+        // 上次自动触发时跳过的
+        private readonly HashSet<ActionPlayConfig> _autoPlaySkippedPrev = new HashSet<ActionPlayConfig>();
 
         /// <summary>
         /// 自动触发。由管理器每帧调用——本物体可能是隐藏的，自己的 Update 不会执行。
-        /// <para>够门槛而播放器正忙、不在场，或没有动作能播时一直等着；试过一次没播成的，等进度再变才重试。</para>
+        /// <para>够门槛的几条按消耗从大到小看：播放器不在场或没有动作能播的，看下一条；只是正忙的，等它。
+        /// 都播不了时一直等着；试过一次没播成的，等进度再变才重试。</para>
         /// </summary>
         internal void TickAutoPlay(AnimSimulatorManager manager)
         {
             if (!_isAutoPlayPending || !_isAvailable || Time.time < _autoPlayRetryTime) return;
 
-            // 消耗值最大且可播放的 动画动作播放配置
-            bool canPlay = GetAnimActionConfigMaxConsumeCanPlay(out var actionPlayConfig, EAnimActionPlayType.Auto);
+            _autoPlaySkipped.Clear();
+            ActionPlayConfig actionPlayConfig;
             AnimActionPlayer animActionPlayer = null;
-            if (canPlay)
+            while (GetAnimActionConfigMaxConsumeCanPlay(out actionPlayConfig, EAnimActionPlayType.Auto, _autoPlaySkipped))
             {
-                if (!manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out animActionPlayer)) return;
-                // 没有能播的不逐帧判定
-                if (animActionPlayer == _autoPlayLockedPlayer) return;
-                if (!animActionPlayer.HasPlayableAnimAction(ResolveSelectType(actionPlayConfig)))
+                bool canAutoPlay = manager.CanAutoPlay(actionPlayConfig.actionPlayerName, out animActionPlayer);
+                if (animActionPlayer && IsAutoPlayable(actionPlayConfig, animActionPlayer))
                 {
-                    _autoPlayLockedPlayer = animActionPlayer;
-                    return;
+                    if (!canAutoPlay) return;
+                    break;
                 }
+                _autoPlaySkipped.Add(actionPlayConfig);
             }
 
-            _isAutoPlayPending = false;
-            if (!canPlay) return;
-            // 上次触发后没人动过进度，它却没有减少（消耗配成 0，或动作自己又加回来了）：不接着触发，否则会没完没了地连播
-            if (!_isModifiedByOthers && ProgressValueCurrent >= _autoPlayProgressPrev) return;
+            // 上次触发后没人动过进度，它却没有减少（消耗配成 0，或动作自己又加回来了）：不接着触发，否则会没完没了地连播。
+            // 上次跳过的除外：每次轮到的都排在上次那条前面，总有个头
+            if (actionPlayConfig == null || actionPlayConfig == _autoPlayTried ||
+                !_isModifiedByOthers && ProgressValueCurrent >= _autoPlayProgressPrev && !_autoPlaySkippedPrev.Contains(actionPlayConfig))
+            {
+                // 有跳过的就接着等它
+                _isAutoPlayPending = _autoPlaySkipped.Count > 0;
+                return;
+            }
 
+            // 先当作没播成：播成的会消耗进度，随之清掉
+            _autoPlayTried = actionPlayConfig;
             // 播成时在开始回调里清零
             _autoPlayRetryTime = Time.time + AutoPlayRetryInterval;
             int loadVersion = _loadVersion;
@@ -241,7 +258,16 @@ namespace Ale.AnimSimulatorSystem
             if (loadVersion == _loadVersion && _autoPlayRetryTime <= 0f) _isModifiedByOthers = false;
             // 没播成，而且被顶掉的动作在完成回调里结束了模拟器，或换了角色：留到重新开始、新角色出现后
             if (_autoPlayRetryTime > 0f && !(manager.IsAnimSimulatorStarted && animActionPlayer && animActionPlayer.isActiveAndEnabled))
-                _isAutoPlayPending = true;
+                _autoPlayTried = null;
+        }
+
+        // 播放器按这条配置的选择方式，现在有没有动作能播
+        private bool IsAutoPlayable(ActionPlayConfig actionPlayConfig, AnimActionPlayer animActionPlayer)
+        {
+            if (_autoPlayPlayableMap.TryGetValue(actionPlayConfig, out var record) && record.player == animActionPlayer) return record.isPlayable;
+            bool isPlayable = animActionPlayer.HasPlayableAnimAction(ResolveSelectType(actionPlayConfig));
+            _autoPlayPlayableMap[actionPlayConfig] = (animActionPlayer, isPlayable);
+            return isPlayable;
         }
         #endregion
 
@@ -262,11 +288,13 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         /// <param name="selectedActionPlayConfig"></param>
         /// <param name="animActionPlayType"></param>
+        /// <param name="skipped">不考虑的配置</param>
         /// <returns></returns>
         private bool GetAnimActionConfigMaxConsumeCanPlay
         (
             out ActionPlayConfig selectedActionPlayConfig, 
-            EAnimActionPlayType animActionPlayType
+            EAnimActionPlayType animActionPlayType,
+            HashSet<ActionPlayConfig> skipped = null
         )
         {
             selectedActionPlayConfig = null;
@@ -280,6 +308,7 @@ namespace Ale.AnimSimulatorSystem
                 if (actionPlayConfig == null) continue;
                 // 检查 播放类型 是否匹配
                 if (actionPlayConfig.animActionPlayType != animActionPlayType) continue;
+                if (skipped != null && skipped.Contains(actionPlayConfig)) continue;
                 // 检查 是否可播放
                 if (CheckAnimActionCanPlay(actionPlayConfig))
                 {
@@ -374,6 +403,8 @@ namespace Ale.AnimSimulatorSystem
                         if (actionPlayConfig.animActionPlayType == EAnimActionPlayType.Auto)
                         {
                             animActionPlayer.MarkAutoPlayed(this);
+                            _autoPlaySkippedPrev.Clear();
+                            _autoPlaySkippedPrev.UnionWith(_autoPlaySkipped);
                             _autoPlayProgressPrev = ProgressValueCurrent - Mathf.Min(AutoPlayDecreaseMin, actionPlayConfig.progressValueConsumed * 0.5f);
                         }
                         // 累计 播放次数。要赶在消耗之前：消耗会发出通知，外部可能就在那时存档

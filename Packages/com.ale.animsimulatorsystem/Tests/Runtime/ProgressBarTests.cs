@@ -823,6 +823,215 @@ namespace Ale.AnimSimulatorSystem.Tests
             public bool TryGetProgressValue(string progressName, out float value) { Count++; value = Gate; return true; }
         }
 
+        // 两条自动触发：消耗高的由 hi 来播，消耗低的由 fake 来播。高的配在前面，免得靠先后蒙对
+        private static ActionPlayConfig[] HighLow(float lowConsumed = 50f)
+        {
+            var high = Play(EAnimActionPlayType.Auto, 100f, 100f);
+            high.actionPlayerName = "hi";
+            return new[] { high, Play(EAnimActionPlayType.Auto, 60f, lowConsumed) };
+        }
+
+        // 名为 hi 的播放器，自带一个角色。启用前就改好名字，不会顶掉 fake
+        private AnimActionPlayer CreateHighPlayer(params AnimAction[] actions)
+        {
+            var animator = FakeAnimator.Create();
+            animator.transform.SetParent(_animator.transform);
+            animator.gameObject.SetActive(false);
+            var player = FakeActionPlayer.Create(animator, actions);
+            FakeActionPlayer.Set(player, "actionPlayerName", "hi");
+            animator.gameObject.SetActive(true);
+            return player;
+        }
+
+        // 高的锁着（播放器闲着或正忙）或不在场：播低的，只扣低的那份。高的能播了、进度又够它的门槛时，轮到高的
+        [UnityTest]
+        public IEnumerator Auto_HighCannotPlay_PlaysLow([Values("locked", "lockedBusy", "absent")] string reason)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("gate"), ActionBar("exp", HighLow()) };
+            CreateManager();
+            CreatePlayer(Action("low"));
+            AnimActionPlayer high = null;
+            if (reason != "absent") high = CreateHighPlayer(LockedAction("high", "gate", 10f));
+            yield return Frames(3);
+            if (reason == "lockedBusy") PlayBusy(high, Action("busy", EAnimActionOperationType.Drag));
+            _started.Clear();
+
+            _manager.ModifyProgressBars("exp", 105f);
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.AreEqual(new[] { "low" }, _started);
+            Assert.AreEqual(55f, Value("exp"));
+
+            if (reason == "absent") CreateHighPlayer(Action("high"));
+            if (reason == "lockedBusy") high.StopCurrentAnimAction();
+            _manager.ModifyProgressBars("gate", 10f);
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.AreEqual(new[] { "low" }, _started, "进度不够");
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.AreEqual(new[] { "low", "high" }, _started);
+            Assert.AreEqual(15f, Value("exp"));
+        }
+
+        // 高的只是正忙，或角色正隐藏着：等它，不改播低的，也不逐帧判定条件
+        [UnityTest]
+        public IEnumerator Auto_HighBusyOrHidden_WaitsForIt([Values(false, true)] bool isHidden)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", HighLow()) };
+            CreateManager();
+            var source = new CountingSource { Gate = 10f };
+            _manager.RegisterConditionService<IAnimSimConditionSource>(source);
+            CreatePlayer(LockedAction("low", "gate", 10f));
+            var high = CreateHighPlayer(LockedAction("high", "gate", 10f));
+            var animatorHigh = high.GetComponentInParent<FakeAnimator>();
+            var actor = animatorHigh.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", animatorHigh);
+            yield return Frames(3);
+            if (isHidden) actor.FadeOut();
+            else PlayBusy(high, Action("busy", EAnimActionOperationType.Drag));
+            _started.Clear();
+
+            _manager.ModifyProgressBars("exp", 120f);
+            yield return Frames(3);
+            int count = source.Count;
+            yield return Frames(20);
+            Assert.AreEqual(count, source.Count, "等着的时候不逐帧判定");
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(120f, Value("exp"));
+
+            if (isHidden) actor.FadeIn();
+            else high.StopCurrentAnimAction();
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.AreEqual(new[] { "high" }, _started);
+            Assert.AreEqual(20f, Value("exp"));
+        }
+
+        // 几条都锁着：不播，也不逐帧判定；任何一条解锁后，不用等进度变化就播
+        [UnityTest]
+        public IEnumerator Auto_HighLowBothLocked_PlaysWhicheverUnlocks([Values(false, true)] bool isHigh)
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", HighLow()) };
+            CreateManager();
+            var source = new CountingSource();
+            _manager.RegisterConditionService<IAnimSimConditionSource>(source);
+            CreatePlayer(LockedAction("low", "gate", isHigh ? 20f : 10f));
+            CreateHighPlayer(LockedAction("high", "gate", isHigh ? 10f : 20f));
+            _manager.ModifyProgressBars("exp", 105f);
+            yield return Frames(5);
+            int count = source.Count;
+            yield return Frames(20);
+            Assert.AreEqual(count, source.Count, "没有能播的时不逐帧判定");
+            CollectionAssert.IsEmpty(_started);
+
+            source.Gate = 10f;
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+            yield return new WaitForSeconds(0.4f);
+            CollectionAssert.AreEqual(new[] { isHigh ? "high" : "low" }, _started);
+            Assert.AreEqual(isHigh ? 5f : 55f, Value("exp"));
+        }
+
+        // 低的不消耗进度：只播一次，不连播；高的解锁后，进度一直没变也轮到它，同样只播一次
+        [UnityTest]
+        public IEnumerator Auto_LowWithoutCost_HighPlaysWhenUnlocked()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("gate"), ActionBar("exp", HighLow(0f)) };
+            CreateManager();
+            CreatePlayer(Action("low"));
+            CreateHighPlayer(LockedAction("high", "gate", 10f));
+            _manager.ModifyProgressBars("exp", 250f);
+            yield return new WaitForSeconds(0.6f);
+            CollectionAssert.AreEqual(new[] { "low" }, _started);
+
+            _manager.ModifyProgressBars("gate", 10f);
+            yield return new WaitForSeconds(0.8f);
+            // 250 → 150 → 50：高的每次都真的消耗了，够一次播一次
+            CollectionAssert.AreEqual(new[] { "low", "high", "high" }, _started);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
+        // 高的锁着、低的又播不出来（动画名写错）：高的解锁后不用等进度变化就播；低的不会每秒重试
+        [UnityTest]
+        public IEnumerator Auto_LowMissingAnim_HighPlaysWhenUnlocked()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("gate"), ActionBar("exp", HighLow()) };
+            CreateManager();
+            CreatePlayer(Action("typo"));
+            _animator.MissingAnims.Add("typo");
+            CreateHighPlayer(LockedAction("high", "gate", 10f));
+            yield return Frames(2);
+            _logs.Clear();
+            _manager.ModifyProgressBars("exp", 105f);
+            yield return new WaitForSeconds(2.3f);
+            Assert.AreEqual(1, _logs.Count, "进度不变就不再重试");
+            CollectionAssert.IsEmpty(_started);
+
+            _manager.ModifyProgressBars("gate", 10f);
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.AreEqual(new[] { "high" }, _started);
+            Assert.AreEqual(5f, Value("exp"));
+        }
+
+        // 两条用同一个播放器、选择方式不同：随机的次数用完了，按顺序的那条照样能播
+        [UnityTest]
+        public IEnumerator Auto_SamePlayer_RandomUsedUp_PlaysOrder()
+        {
+            var plays = HighLow();
+            plays[0].actionPlayerName = "fake";
+            plays[0].animActionSelectType = EAnimActionSelectType.Random;
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", plays) };
+            CreateManager();
+            var action = Action("a");
+            action.randomTypePlayLimit = 1;
+            CreatePlayer(action);
+            _manager.ModifyProgressBars("exp", 255f);
+            yield return new WaitForSeconds(1f);
+            Assert.AreEqual(3, _started.Count); // 255 → 155 → 105 → 55
+            Assert.AreEqual(55f, Value("exp"));
+        }
+
+        // 顶在上限时再加，读数没变，不算改过；先降下来再加上去的算
+        [UnityTest]
+        public IEnumerator Auto_AtLimit_AddedMore_StaysOnce()
+        {
+            var bar = ActionBar("exp", Play(EAnimActionPlayType.Auto, 60f, 0f));
+            bar.progressValueLimit = 100f;
+            _config.actionProgressBarConfigs = new[] { bar };
+            CreateManager();
+            CreatePlayer(Action("auto"));
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return new WaitForSeconds(0.3f);
+            for (int i = 0; i < 3; i++)
+            {
+                _manager.ModifyProgressBars("exp", 10f);
+                yield return new WaitForSeconds(0.3f);
+            }
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(100f, Value("exp"));
+
+            _manager.ModifyProgressBars("exp", -50f);
+            yield return new WaitForSeconds(0.3f);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(2, _started.Count);
+        }
+
+        // 点击动作播到一半被 ClearAllAnim 清掉：不再占着播放器，等着的自动触发照常进行
+        [UnityTest]
+        public IEnumerator Auto_ClickCleared_StillPlays()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
+            CreateManager();
+            var player = CreatePlayer(Action("auto"));
+            _animator.Duration = 0.3f;
+            yield return Frames(2);
+            PlayBusy(player, Action("busy"));
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return Frames(2);
+            _animator.ClearAllAnim();
+            yield return new WaitForSeconds(0.2f);
+            CollectionAssert.AreEqual(new[] { "busy", "auto" }, _started);
+            Assert.AreEqual(10f, Value("exp"));
+        }
+
         // 随机动作里没锁的次数用完、另一条还锁着：解锁就触发。都用完后不再触发，也不逐帧判定
         [UnityTest]
         public IEnumerator Auto_RandomLimitUsedUp_PlaysWhenOtherUnlocked(

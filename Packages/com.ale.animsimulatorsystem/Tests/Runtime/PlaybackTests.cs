@@ -240,7 +240,8 @@ namespace Ale.AnimSimulatorSystem.Tests
                 Assert.AreEqual(0f, _animator.AlphaOf(part));
                 bodyAlpha = _animator.AlphaOf(_animator.Body);
             }
-            Assert.AreEqual(0f, bodyAlpha);
+            yield return null; // 卡顿的那一帧里，协程比补间先走
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
             Assert.IsFalse(_animator.Body.gameObject.activeSelf);
             Assert.IsFalse(part.gameObject.activeSelf);
 
@@ -493,6 +494,47 @@ namespace Ale.AnimSimulatorSystem.Tests
             yield return new WaitForSeconds(0.5f);
             Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
             Assert.AreEqual(0f, _animator.AlphaOf(part));
+        }
+
+        // 退场等待期间又要求同样的淡出（移除状态、切走状态、再退场一次）：不重新计时，到时间已经全透明
+        [UnityTest]
+        public IEnumerator DestroyAnim_FadeAskedAgain_KeepsTiming([Values("remove", "switch", "destroy")] string how)
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
+            _animator.StateInitList = new[] { "idle" };
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.5f;
+            Assert.IsTrue(_animator.DestroyAnim(out float delay));
+            float end = Time.time + delay;
+            yield return new WaitForSeconds(0.3f);
+            float alpha = HalfAlpha(_animator.Body);
+
+            if (how == "remove") _animator.RemoveAnimState("idle");
+            else if (how == "switch") _animator.SwitchAnimStateArray(new string[0]);
+            else _animator.DestroyAnim(out _);
+            Assert.AreEqual(alpha, _animator.AlphaOf(_animator.Body));
+            while (Time.time < end) yield return null;
+            yield return null; // 补间与计时差一帧
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+            Assert.IsFalse(_animator.Body.gameObject.activeSelf);
+            Assert.AreEqual(1, _animator.Calls.Count(x => x == "Clear:body"));
+        }
+
+        // 临时隐藏到一半退场：改成淡完清掉动画
+        [UnityTest]
+        public IEnumerator DestroyAnim_WhileHiding_ClearsAnim()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
+            _animator.StateInitList = new[] { "idle" };
+            var actor = AddActor();
+            yield return new WaitForSeconds(0.2f);
+            _animator.FadeDuration = 0.3f;
+            actor.FadeOut();
+            yield return new WaitForSeconds(0.1f);
+            _animator.DestroyAnim(out _);
+            yield return new WaitForSeconds(0.5f);
+            CollectionAssert.Contains(_animator.Calls, "Clear:body");
+            Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
         }
 
         // 只有默认模型的角色：淡出、清动画、停用。不管当时是不是在显示都返回真与淡出时长

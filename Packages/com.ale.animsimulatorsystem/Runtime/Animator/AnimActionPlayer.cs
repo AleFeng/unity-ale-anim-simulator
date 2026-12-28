@@ -467,6 +467,11 @@ namespace Ale.AnimSimulatorSystem
 
         private void OnEnable()
         {
+            if (animator)
+            {
+                animator.OnAllAnimCleared -= OnAllAnimCleared; // Start 里可能再调一次本方法
+                animator.OnAllAnimCleared += OnAllAnimCleared;
+            }
             // 注册到 动画模拟器管理器
             var manager = AnimSimulatorManager.Instance;
             if (manager)
@@ -495,6 +500,7 @@ namespace Ale.AnimSimulatorSystem
         private void OnDisable()
         {
             _isRegistered = false;
+            if (animator) animator.OnAllAnimCleared -= OnAllAnimCleared;
             // 先收尾再注销：本物体停用后协程不再走，动作会永远停在「播放中」；
             // 而完成回调里管理器还要按本播放器找它的动作列表。
             try { StopCurrentAnimAction(); }
@@ -1756,6 +1762,17 @@ namespace Ale.AnimSimulatorSystem
             StopAnimActionImmediate();
         }
         
+        /// <summary>
+        /// 动画全被清掉时：不循环的点击动作等不到播完的通知，当场结束。别的不会卡住，不动它们。
+        /// 还会接着播的是刚在别的播放器的完成回调里起播的，也不动。
+        /// </summary>
+        private void OnAllAnimCleared()
+        {
+            if (_animActionCurrent != null && _animActionCurrent.actionOperationType == EAnimActionOperationType.Click &&
+                !_animActionCurrent.isLoop && !animator.WillAnimContinue(_animDataCurrent))
+                StopCurrentAnimAction();
+        }
+
         #region 动画动作 停止：快速连点保护，限制最小时长。
         /// <summary>
         /// 停止 动画动作

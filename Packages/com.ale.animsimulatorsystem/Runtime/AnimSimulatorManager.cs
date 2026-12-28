@@ -1255,7 +1255,7 @@ namespace Ale.AnimSimulatorSystem
         // 已就「查无此播放器」告警过的名称。进度条每帧都会来问，同名只报一次
         private readonly HashSet<string> _unknownPlayerNameWarned = new HashSet<string>();
 
-        /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场、没隐藏且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。</summary>
+        /// <summary>指定的 动画动作播放器 现在能否由进度条自动起播：在场、没隐藏且不忙，见 <see cref="AnimActionPlayer.IsBusy"/>。不在场时给出的播放器为空。</summary>
         internal bool CanAutoPlay(string animActionPlayerName, out AnimActionPlayer animActionPlayer)
         {
             animActionPlayerName ??= string.Empty; // 用代码建的配置可能没填

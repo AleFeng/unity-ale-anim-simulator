@@ -1123,6 +1123,10 @@ namespace Ale.AnimSimulatorSystem
             if (!rendererParam) rendererParam = DefaultRenderer;
             if (!rendererParam) return;
 
+            // 已经在淡出并清掉动画的，再要求一次也照原来的走完：重新计时的话，按 DestroyAnim 给的时间销毁时还没淡完
+            if (!isFadeIn && clearAnimOnFadeOut && _clearingRenderers.Contains(rendererParam) &&
+                _dicRendererFadeHandle.TryGetValue(rendererParam, out var handleClearing) && handleClearing.IsActive) return;
+
             // 被打断的淡出原本要清动画：当场清掉，免得旧动画留到之后。
             // 赶在取旧句柄之前：清动画会触发后端自己的事件，那里可能又登记了新的一次
             bool isClearing = _clearingRenderers.Remove(rendererParam) && _dicRendererFadeHandle.ContainsKey(rendererParam);
@@ -1344,7 +1348,10 @@ namespace Ale.AnimSimulatorSystem
             StopLoopIntervalScheduleAll(rendererParam);
         }
 
-        /// <summary>清除所有动画与状态。</summary>
+        /// <summary><see cref="ClearAllAnim"/> 清完之后触发。播完的通知也一起清掉了，动作播放器靠它收尾。</summary>
+        internal event Action OnAllAnimCleared;
+
+        /// <summary>清除所有动画与状态。正在播的不循环的点击动作当场结束，照常发完成回调。</summary>
         public void ClearAllAnim()
         {
             // 移除所有状态
@@ -1378,6 +1385,9 @@ namespace Ale.AnimSimulatorSystem
             _trackToAnimDataListPlayingMap.Clear();
             _trackToRenderer.Clear();
             _trackToPlayToken.Clear();
+
+            // 必须最后：完成回调里可能又起播，不能再被清掉
+            OnAllAnimCleared?.Invoke();
         }
 
         /// <summary>
