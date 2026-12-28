@@ -1241,6 +1241,28 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(limit, started);
         }
 
+        // 最后一次用掉时「开始」事件抛了异常：照样通知条件变了，否则提示圈一直留着
+        [Test]
+        public void Random_UsedUpWhileStartedThrows_StillNotifies()
+        {
+            _animator = FakeAnimator.Create();
+            var action = Action("a");
+            action.randomTypePlayLimit = 1;
+            var player = FakeActionPlayer.Create(_animator, action);
+            int notified = 0;
+            Action onChanged = () => notified++;
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => throw new InvalidOperationException("host");
+            AnimSimulatorManager.OnConditionInputsChanged += onChanged;
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Assert.Throws<InvalidOperationException>(() => player.PlayAnimActionByType(EAnimActionSelectType.Random)); }
+            finally
+            {
+                AnimActionPlayer.OnAnimActionStarted -= onStarted;
+                AnimSimulatorManager.OnConditionInputsChanged -= onChanged;
+            }
+            Assert.AreEqual(1, notified);
+        }
+
         // 动画播不出来的不占次数
         [Test]
         public void Random_BackendFails_NotCounted()

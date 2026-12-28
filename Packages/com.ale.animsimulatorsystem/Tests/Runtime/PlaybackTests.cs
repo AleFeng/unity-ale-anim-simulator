@@ -770,7 +770,9 @@ namespace Ale.AnimSimulatorSystem.Tests
             var part = FakeAnimator.NewRenderer("part");
             CreateActorWithPart(part, "idle");
             Assert.IsFalse(_animator.DestroyAnim(out _));
+            Assert.IsTrue(_animator.IsHiding);
             _animator.AddAnimState("ride");
+            Assert.IsFalse(_animator.IsHiding, "重新使用了，不算退场");
             yield return new WaitForSeconds(0.2f);
             Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
             Assert.AreEqual(1f, _animator.AlphaOf(part));
@@ -1206,6 +1208,41 @@ namespace Ale.AnimSimulatorSystem.Tests
             yield return new WaitForSeconds(0.2f);
             Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
             Assert.AreEqual("Play:body:10:idle", _animator.Calls.Last());
+        }
+
+        // 还没 Start 时没有退场、只是把状态移空：再清一遍，照常应用初始状态
+        [UnityTest]
+        public IEnumerator ClearAllAnim_BeforeStart_StatesEmptied_InitialStateShows([Values(false, true)] bool isSwitch)
+        {
+            _animator = CreateIdleRun();
+            if (isSwitch) _animator.SwitchAnimStateArray(Array.Empty<string>());
+            else _animator.RemoveAnimState("idle");
+            _animator.ClearAllAnim();
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual("Play:body:10:idle", _animator.Calls.Last());
+        }
+
+        // 清动画触发的后端事件里加了「循环 + 随机间隔」的状态，还在等起播延时：不能留下停不掉的循环
+        [UnityTest]
+        public IEnumerator ClearAllAnim_IntervalLoopAddedInClearEvent_CanBeStopped()
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { new AnimData("idle", 10, isLoop: true, startDelayTime: 0.1f, loopIntervalTimeRange: new Vector2(0.05f, 0.05f)) } },
+                new FAnimStateData { stateName = "ride", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[] { new AnimData("ride", 11, isLoop: true) } });
+            _animator.StateInitList = new[] { "ride" };
+            yield return new WaitForSeconds(0.1f);
+            int clears = 0;
+            _animator.OnClear = () =>
+            {
+                if (++clears == 2) _animator.AddAnimState("idle"); // 第一次是默认模型，第二次是 part
+            };
+            _animator.ClearAllAnim();
+            Assert.GreaterOrEqual(clears, 2);
+            _animator.RemoveAnimState("idle");
+            _animator.Log.Clear();
+            yield return new WaitForSeconds(0.6f);
+            CollectionAssert.DoesNotContain(_animator.Calls, "Play:body:10:idle");
         }
 
         // 在挂到模型下面的播放器上播一条很长的点击动作

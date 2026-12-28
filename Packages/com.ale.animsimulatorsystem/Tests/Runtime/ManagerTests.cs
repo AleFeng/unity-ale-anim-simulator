@@ -397,6 +397,79 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.AreEqual(new[] { "front" }, _started);
         }
 
+        // 光标没动，上面弹出了能操作的界面：之后别的播放器登记进来、角色隐藏又恢复，列表都不能留在界面下面展开着
+        [UnityTest]
+        public IEnumerator HoverCoveredByUi_RefreshedInPlace_ListCloses([Values(false, true)] bool isActorHidden)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"));
+            var actor = AddActor();
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(player));
+
+            CreateHostUi<Button>();
+            yield return Frames(2);
+            if (isActorHidden)
+            {
+                actor.FadeOut();
+                yield return Frames(5);
+                actor.FadeIn();
+            }
+            else FakeActionPlayer.Create(_animator, Action("far")).transform.position = Vector3.right * 3f;
+            yield return Frames(5);
+            Assert.AreEqual("Idle", ListState(player));
+        }
+
+        // 前面的播放器停用、或角色没接动画组件时用 FadeOut 隐藏：光标没动，后面的也展开
+        [UnityTest]
+        public IEnumerator FrontPlayerDisabled_OneBehindGetsHover([Values(false, true)] bool isFadeOut)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var back = CreatePlayer(Action("back"));
+            _animator.transform.SetParent(_manager.transform); // 随管理器一起收拾
+            var front = CreatePlayer(Action("front"));
+            front.transform.position = Vector3.back * 4f;
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(front));
+            Assert.AreEqual("Idle", ListState(back));
+
+            if (isFadeOut) _animator.gameObject.AddComponent<AnimActor>().FadeOut();
+            else front.gameObject.SetActive(false);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(back));
+        }
+
+        // 只停用播放器组件，碰撞体还在：光标没动，停用期间不算悬停着，再启用时列表照样展开
+        [UnityTest]
+        public IEnumerator PlayerComponentDisabled_ReEnabled_ListOpensAgain()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"));
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(player));
+
+            player.enabled = false;
+            yield return Frames(5);
+            player.enabled = true;
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(player));
+        }
+
         // 部位随角色动画挪开了一点，光标没动：隐藏再恢复后列表照样展开，原地点得动
         [UnityTest]
         public IEnumerator ActorFadedOut_PlayerDrifted_StillHovered()

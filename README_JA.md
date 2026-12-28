@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 この方法では `main` の最新コミットが入ります。**バージョンを固定するには、URL 全体のいちばん末尾に `#<tag>` を付けます**（必ず `?path=` の後ろに置いてください）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.1
 ```
 
 利用できるタグは [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases) をご覧ください。
@@ -221,7 +221,7 @@ Spine / Live2D の公式の手順でアニメーション素材を Unity にイ�
 - `Action Operation Type`（`Click` / `Drag` / `Rotate` / `Press`）を選び、`Anim Name` に**アニメーション制作時に付けた名前**（例：`dress-up`）を入力します —— 3 つのバックエンドは同じ命名規則を使います。
 
 ### 5. シーンに組み込んで試す
-シーンに GameObject を新規作成し、`AnimSimulatorManager` コンポーネントを追加して、設定アセットを `Anim Simulator Config` 欄にドラッグします。次に 3 つの UI ルートノード（アクションリスト / スキングループリスト / プログレスバービュー）をつなぎます。`Player Camera` を空にするとメインカメラを使います。Demo の設定済み `AnimSimulatorManagerBase` プレハブをそのまま使うのがいちばん簡単です。
+シーンに GameObject を新規作成し、`AnimSimulatorManager` コンポーネントを追加して、設定アセットを `Anim Simulator Config` 欄にドラッグします。次に `Ui Canvas`、`Ui Canvas Group` と 3 つの UI ルートノード（アクションリスト / スキングループリスト / プログレスバービュー）をつなぎます。`Player Camera` を空にするとメインカメラを使います。Demo の設定済み `AnimSimulatorManagerBase` プレハブをそのまま使うのがいちばん簡単です。
 
 設定をすぐ確かめたい場合は、`Auto Start Test` にチェックを入れ、`Test Actor Name` にキャラクターフォルダーから見たプレハブの相対パス（例：`Actor_Test_1/Actor_Test_1`）を入力して Play すると（`Test Actor Reference` が設定されている場合はそちらが優先されるので、先に空にしてください。Demo のプレハブでは設定済みです）、シミュレーターが自動で開始してそのキャラクターを読み込みます。ビルド後も有効なので、本番ではチェックを外してください。
 
@@ -293,7 +293,7 @@ Tools > Ale Toolkit > Anim Simulator System > Welcome
 - [システム設定](Packages/com.ale.animsimulatorsystem/README_JA.md#システム設定) — `AnimSimulatorConfig` のアセットパス、アクションリスト / スキンリスト / プログレスバーの UI スタイルの差し替え
 - [アニメーションシミュレーターの使い方](Packages/com.ale.animsimulatorsystem/README_JA.md#アニメーションシミュレーターの使い方) — キャラクタープレハブ、スキングループ、アニメーションアクションプレイヤー、アクションの全項目、解放条件
 - [トラックとブレンドウェイト](Packages/com.ale.animsimulatorsystem/README_JA.md#トラックとブレンドウェイト) — 上書きの優先順位のルールと、3 つのバックエンドそれぞれでの反映先と限界
-- [アニメーションアクションリスト UI の作成とトラブルシューティング](Packages/com.ale.animsimulatorsystem/README_JA.md#アニメーションアクションリスト-ui-の作成とトラブルシューティング) — プレハブの構成、5 つの設定の要点、症状別の早見表、実行中の自己診断コード
+- [アニメーションアクションリスト UI の作成とトラブルシューティング](Packages/com.ale.animsimulatorsystem/README_JA.md#アニメーションアクションリスト-ui-の作成とトラブルシューティング) — プレハブの構成、6 つの設定の要点、症状別の早見表、実行中の自己診断コード
 
 その他：
 

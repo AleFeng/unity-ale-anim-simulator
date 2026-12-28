@@ -1512,11 +1512,15 @@ namespace Ale.AnimSimulatorSystem
             if (animActionRandom == null) return false;
 
             // 播放 动画动作
-            if (!PlayAnimAction(animActionRandom, onActionComplete, CountAndStart)) return false;
-
-            // 次数用完等于又锁上了一条：起播途中不一定有通知，这里补一次
-            if (IsRandomLimitReached(animActionRandom)) AnimSimulatorManager.NotifyConditionInputsChanged();
-            return true;
+            try
+            {
+                return PlayAnimAction(animActionRandom, onActionComplete, CountAndStart);
+            }
+            finally
+            {
+                // 次数用完等于又锁上了一条：起播途中不一定有通知，这里补一次。外部事件抛了异常的，次数也已经记上
+                if (IsRandomLimitReached(animActionRandom)) AnimSimulatorManager.NotifyConditionInputsChanged();
+            }
 
             // 播成了才会来。赶在外部的回调与事件之前累计 随机播放次数：它们可能停掉这一次、马上再抽一次
             void CountAndStart(AnimActionPlayer player)

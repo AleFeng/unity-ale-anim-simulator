@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 This installs the latest commit of `main`. **To pin a version, add `#<tag>` at the very end of the whole URL** (it must come after `?path=`):
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.1
 ```
 
 For the available tags see [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases).
@@ -221,7 +221,7 @@ Drag the `AnimActionPlayer` prefab (in the Demo's `Assets/UI/AnimActionPlayer/`)
 - Choose `Action Operation Type` (`Click` / `Drag` / `Rotate` / `Press`), and enter in `Anim Name` **the name given when the animation was made** (for example `dress-up`) —— all three backends use the same naming rules.
 
 ### 5. Set up the scene and try it
-Create a GameObject in the scene, add the `AnimSimulatorManager` component, drag the config asset into the `Anim Simulator Config` field, then wire up the three UI root nodes (action list / skin group list / progress bar view). Leaving `Player Camera` empty uses the main camera. The easiest way is to use the preconfigured `AnimSimulatorManagerBase` prefab from the Demo.
+Create a GameObject in the scene, add the `AnimSimulatorManager` component, drag the config asset into the `Anim Simulator Config` field, then wire up `Ui Canvas`, `Ui Canvas Group` and the three UI root nodes (action list / skin group list / progress bar view). Leaving `Player Camera` empty uses the main camera. The easiest way is to use the preconfigured `AnimSimulatorManagerBase` prefab from the Demo.
 
 To check the configuration right away, tick `Auto Start Test`, enter in `Test Actor Name` the path of the actor prefab relative to the actor folder (for example `Actor_Test_1/Actor_Test_1`; clear `Test Actor Reference` first if it is filled in, as it is in the Demo prefab, because it takes priority) and press Play: the simulator starts automatically and loads that actor. This also works in a build, so remember to untick it for real use.
 
@@ -293,7 +293,7 @@ Main chapters:
 - [System configuration](Packages/com.ale.animsimulatorsystem/README_EN.md#system-configuration) — asset paths of `AnimSimulatorConfig`, replacing the UI style of the action list / skin list / progress bars
 - [Using the Anim Simulator](Packages/com.ale.animsimulatorsystem/README_EN.md#using-the-anim-simulator) — actor prefabs, skin groups, anim action players, the full table of action fields, unlock conditions
 - [Tracks and blend weight](Packages/com.ale.animsimulatorsystem/README_EN.md#tracks-and-blend-weight) — the override priority rules, and where they land and what their limits are on the three backends
-- [Anim action list UI: building and troubleshooting](Packages/com.ale.animsimulatorsystem/README_EN.md#anim-action-list-ui-building-and-troubleshooting) — prefab structure, 5 configuration points, troubleshooting table, runtime self-check snippet
+- [Anim action list UI: building and troubleshooting](Packages/com.ale.animsimulatorsystem/README_EN.md#anim-action-list-ui-building-and-troubleshooting) — prefab structure, 6 configuration points, troubleshooting table, runtime self-check snippet
 
 Others:
 

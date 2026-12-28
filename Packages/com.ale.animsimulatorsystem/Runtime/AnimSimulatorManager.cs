@@ -867,7 +867,7 @@ namespace Ale.AnimSimulatorSystem
         /// <summary>光标没动，点中的播放器却可能变了：过两帧重新判断一次悬停。</summary>
         internal void RequestHoverRefresh() => _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
 
-        // 刚开始、有播放器刚登记进来、或角色刚隐藏或恢复：等它随骨骼摆到位，再判断一次
+        // 刚开始、有播放器刚登记或注销、或角色刚隐藏或恢复：等它随骨骼摆到位，再判断一次
         private void RefreshHoverIfPending()
         {
             if (!_isAnimSimulatorStarted || _hoverRefreshFrame == 0 || Time.frameCount < _hoverRefreshFrame) return;
@@ -904,11 +904,13 @@ namespace Ale.AnimSimulatorSystem
             if (hit)
                 // 获取 AnimActionPlayer组件
                 animActionPlayerFound = hit.GetComponent<AnimActionPlayer>();
+            // 只停用了组件的，碰撞体还在，不算悬停在它上面：否则再启用时悬停没变，列表就不会重新展开
+            if (animActionPlayerFound && !animActionPlayerFound.isActiveAndEnabled) animActionPlayerFound = null;
             // 上面盖着能操作的界面，当作没有悬停在它上面
             _isHoverBlockedByUi = animActionPlayerFound && IsCursorOnUi(animActionPlayerFound);
             if (_isHoverBlockedByUi) animActionPlayerFound = null;
             // 替换 当前悬停的 AnimActionPlayer组件。为null时则替换为空。
-            if (animActionPlayerFound || !isKeepOnMiss) ReplaceAnimActionPlayer(animActionPlayerFound);
+            if (animActionPlayerFound || !isKeepOnMiss || _isHoverBlockedByUi) ReplaceAnimActionPlayer(animActionPlayerFound);
         }
 
         /// <summary>
@@ -1195,6 +1197,8 @@ namespace Ale.AnimSimulatorSystem
             if (!animActionPlayer) return false;
             // 不再算悬停着：否则它再启用时，光标下还是它，列表就不会重新展开
             if (_animActionPlayerHover == animActionPlayer) ReplaceAnimActionPlayer(null);
+            // 光标没动，它后面可能还有别的
+            RequestHoverRefresh();
             
             // 从 注册列表 移除。重名时登记的可能是另一个，不能连它一起去掉
             if (_animActionPlayerRegisterDic.TryGetValue(animActionPlayer.ActionPlayerName, out var registered) &&

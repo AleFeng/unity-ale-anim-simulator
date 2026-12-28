@@ -370,6 +370,7 @@ namespace Ale.AnimSimulatorSystem
 
             if (!_isStateReady)
             {
+                _isExited = false;
                 _statesBeforeStart = _statesBeforeStart ?? new List<string>(stateInitList);
                 _statesBeforeStart.Add(state);
                 return;
@@ -611,6 +612,7 @@ namespace Ale.AnimSimulatorSystem
 
             if (!_isStateReady)
             {
+                if (states.Length > 0) _isExited = false;
                 _statesBeforeStart = new List<string>(states);
                 return;
             }
@@ -1301,8 +1303,8 @@ namespace Ale.AnimSimulatorSystem
             delay = -1f;
 
             // 还没应用的初始状态不要了，否则 Start 时又会冒出来
-            if (_isStateReady) _isExited = true;
-            else _statesBeforeStart = new List<string>();
+            if (!_isStateReady) _statesBeforeStart = new List<string>();
+            _isExited = true;
 
             // 正淡出的也要等它淡完
             var renderers = new HashSet<Component>(_shownRenderers);
@@ -1352,8 +1354,8 @@ namespace Ale.AnimSimulatorSystem
         {
             // 移除所有状态
             _listStateCurrent.Clear();
-            // 还没 Start 就退了场的（空列表）照旧为空，否则初始状态又会冒出来
-            if (_statesBeforeStart?.Count > 0) _statesBeforeStart = null;
+            // 还没 Start 就退了场的照旧为空，否则初始状态又会冒出来
+            if (!_isExited) _statesBeforeStart = null;
             _waitingRenderers.Clear();
 
             // 清除所有 挂起中的 起播延时 与 单次完成计时
@@ -1370,7 +1372,10 @@ namespace Ale.AnimSimulatorSystem
             foreach (var rendererComp in new List<Component>(_trackToRenderer.Values))
                 ClearRenderer(rendererComp);
             _dicRendererUsageCount.Clear();
-            // ClearRenderer 只清了各渲染器名下的调度，外层这张表本身还留着一堆空字典
+            // 上面清动画触发的事件里可能又排了新的，不停掉的话之后没有谁停得了它
+            foreach (var kv in _dicRendererTrackToLoopHandle)
+                foreach (var kvTrack in kv.Value)
+                    kvTrack.Value.Kill();
             _dicRendererTrackToLoopHandle.Clear();
 
             // 清除 轨道记录

@@ -1280,18 +1280,19 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(50f, Value("exp"));
         }
 
-        // 退场后留着不销毁的，也算隐藏着，之后又清一遍动画的也一样：不自动触发，也点不动
+        // 退场后留着不销毁的，也算隐藏着，之后又清一遍动画的、还没初始化完就退场的也一样：不自动触发，也点不动
         [UnityTest]
-        public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain([Values(false, true)] bool isCleared)
+        public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain([Values(false, true)] bool isCleared, [Values(false, true)] bool isBeforeStart)
         {
             _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Auto)) };
             CreateManager();
             var player = CreatePlayer(Action("auto"));
             player.SetSelectedAnimAction(Action("click"));
-            yield return Frames(2);
+            if (!isBeforeStart) yield return Frames(2);
 
             _animator.DestroyAnim(out _);
             if (isCleared) _animator.ClearAllAnim();
+            if (isBeforeStart) yield return Frames(2);
             Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
             _manager.ModifyProgressBars("exp", 100f);
             yield return new WaitForSeconds(0.3f);

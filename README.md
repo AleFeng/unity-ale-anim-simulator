@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 这样装的是 `main` 的最新提交。**要固定版本，把 `#<tag>` 加在整条 URL 的最末尾**（必须在 `?path=` 之后）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.1
 ```
 
 可用的 tag 见 [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases)。
@@ -221,7 +221,7 @@ Project 面板右键 > Create > Ale > AnimSimulator System > AnimSimulator Confi
 - 选 `Action Operation Type`（`Click` / `Drag` / `Rotate` / `Press`），并在 `Anim Name` 里填**动画制作时起的名字**（例如 `dress-up`）——三个后端用相同的命名规则。
 
 ### 5. 场景挂载与试玩
-在场景中新建 GameObject，添加 `AnimSimulatorManager` 组件，把配置资产拖进 `Anim Simulator Config` 栏，再接好三个 UI 根节点（动作列表 / 皮肤组列表 / 进度条视口）。`Player Camera` 留空即取主相机。直接用 Demo 里配好的 `AnimSimulatorManagerBase` 预制体最省事。
+在场景中新建 GameObject，添加 `AnimSimulatorManager` 组件，把配置资产拖进 `Anim Simulator Config` 栏，再接好 `Ui Canvas`、`Ui Canvas Group` 与三个 UI 根节点（动作列表 / 皮肤组列表 / 进度条视口）。`Player Camera` 留空即取主相机。直接用 Demo 里配好的 `AnimSimulatorManagerBase` 预制体最省事。
 
 想立刻验证配置，勾上 `Auto Start Test`，在 `Test Actor Name` 里填角色预制体相对角色文件夹的路径（例如 `Actor_Test_1/Actor_Test_1`；`Test Actor Reference` 填着的要先清空，它优先，Demo 的预制体里就填着），直接进 Play，会自动启动模拟器并加载这个角色。打包后同样生效，正式流程里记得取消勾选。
 
@@ -293,7 +293,7 @@ Tools > Ale Toolkit > Anim Simulator System > Welcome
 - [系统配置](Packages/com.ale.animsimulatorsystem/README.md#系统配置) — `AnimSimulatorConfig` 的资源路径、动作列表 / 皮肤列表 / 进度条的 UI 样式替换
 - [动画模拟器 使用](Packages/com.ale.animsimulatorsystem/README.md#动画模拟器-使用) — 角色预制体、皮肤组、动画动作播放器、动作字段全表、解锁条件
 - [轨道与混合权重](Packages/com.ale.animsimulatorsystem/README.md#轨道与混合权重) — 覆盖优先级的规则，以及三个后端各自的落点与边界
-- [动画动作列表UI 制作与排错](Packages/com.ale.animsimulatorsystem/README.md#动画动作列表ui-制作与排错) — 预制体结构、5 条配置要点、排错速查表、运行期自检片段
+- [动画动作列表UI 制作与排错](Packages/com.ale.animsimulatorsystem/README.md#动画动作列表ui-制作与排错) — 预制体结构、6 条配置要点、排错速查表、运行期自检片段
 
 其他：
 
