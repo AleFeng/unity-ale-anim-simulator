@@ -1269,6 +1269,10 @@ namespace Ale.AnimSimulatorSystem
             return false;
         }
 
+        /// <summary>指定的 动画动作播放器 是否在场，但所属角色正隐藏着。</summary>
+        internal bool IsActorHiding(string animActionPlayerName)
+            => _animActionPlayerRegisterDic.TryGetValue(animActionPlayerName, out var animActionPlayer) && animActionPlayer && animActionPlayer.IsActorHiding;
+
         /// <summary>
         /// 将 动画动作播放器 移动到光标位置。离相机的远近不变
         /// </summary>

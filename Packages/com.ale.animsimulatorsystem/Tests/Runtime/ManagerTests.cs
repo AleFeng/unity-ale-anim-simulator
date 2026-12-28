@@ -287,6 +287,90 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual("Idle", ListState());
         }
 
+        // 只淡出角色、模拟器没停：看不见时点不动，提示圈与列表收起；恢复后自己回来，光标停在上面的照常展开
+        [UnityTest]
+        public IEnumerator ActorFadedOut_ClickDoesNothing_ListHidden([Values(false, true)] bool isHovered, [Values(false, true)] bool isRandom)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"));
+            if (isRandom) FakeActionPlayer.Set(player, "animActionPlayerType", EAnimActionPlayerType.Random);
+            var actor = AddActor();
+            if (isHovered) PointAt(Vector3.zero);
+            yield return Frames(5);
+            string shown = !isHovered ? "Idle" : isRandom ? "Tip" : "Open";
+            Assert.AreEqual(shown, ListState());
+
+            actor.FadeOut();
+            yield return Frames(5);
+            Assert.AreEqual("Hidden", ListState());
+            Click();
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+            yield return Frames(5);
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual("Hidden", ListState());
+
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual(shown, ListState());
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+        }
+
+        // 隐藏期间光标才移上来、或才移走：恢复后按光标现在在不在来
+        [UnityTest]
+        public IEnumerator ActorFadedOut_CursorMovedMeanwhile([Values(false, true)] bool isMovedOnto)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            CreatePlayer(Action("a"));
+            var actor = AddActor();
+            PointAt(isMovedOnto ? Vector3.right * 3f : Vector3.zero);
+            yield return Frames(5);
+
+            actor.FadeOut();
+            yield return Frames(5);
+            PointAt(isMovedOnto ? Vector3.zero : Vector3.right * 3f);
+            yield return Frames(5);
+            Assert.AreEqual("Hidden", ListState());
+
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual(isMovedOnto ? "Open" : "Idle", ListState());
+        }
+
+        // 隐藏与恢复挨在同一帧、中间又来了条件通知：提示圈照样在
+        [UnityTest]
+        public IEnumerator ActorFadedOut_BackInSameFrame_ListStays([Values(false, true)] bool isHovered)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            CreatePlayer(Action("a"));
+            var actor = AddActor();
+            if (isHovered) PointAt(Vector3.zero);
+            yield return Frames(5);
+
+            actor.FadeOut();
+            AnimSimulatorManager.NotifyConditionInputsChanged();
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual(isHovered ? "Open" : "Idle", ListState());
+        }
+
+        // 给当前的假角色挂上演员组件
+        private AnimActor AddActor()
+        {
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", _animator);
+            return actor;
+        }
+
         // 结束时画布先停用、角色后卸载。回收的列表再次显示时不能还亮着，那里已经没有播放器了
         [UnityTest]
         public IEnumerator ActionList_ReleasedWhileHidden_StaysHiddenOnRestart()
@@ -1136,6 +1220,46 @@ namespace Ale.AnimSimulatorSystem.Tests
 
         private int PlayedCount => _manager.SaveData().actionProgressBars[0].actionPlayedCounts[0];
 
+        // 正等玩家挑动作时角色隐藏了：列表收起、挑不了；恢复后列表回来，照常挑、照常扣一次
+        [UnityTest]
+        public IEnumerator Select_ActorFadedOut_WaitsUntilFadedIn([Values(false, true)] bool isOpenedWhileHidden)
+        {
+            AnimActionPlayer player = null;
+            yield return CreateSelectScene(EAnimActionPlayerType.ProgressBar, x => player = x);
+            var actor = AddActor();
+            if (isOpenedWhileHidden)
+            {
+                // 按钮点不动；外部直接要求打开的，等恢复后再打开
+                actor.FadeOut();
+                var pos = player.transform.position;
+                PointAndClick(ButtonPos);
+                Assert.IsFalse(player.IsSelecting);
+                Assert.AreEqual(pos, player.transform.position);
+                _manager.MoveAnimActionPlayerToCursor("fake");
+                _manager.PlayAnimActionPlayerByType("fake", EAnimActionSelectType.Select, _ => _manager.ModifyProgressBars("exp", -100f));
+            }
+            else
+            {
+                PointAndClick(ButtonPos);
+                yield return Frames(5);
+                Assert.AreEqual("Open", ListState());
+                actor.FadeOut();
+            }
+            yield return Frames(5);
+            Assert.AreEqual("Hidden", ListState());
+            Click();
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(120f, Exp);
+            Assert.IsTrue(player.IsSelecting);
+
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            Click();
+            CollectionAssert.AreEqual(new[] { "a" }, _started);
+            Assert.AreEqual(20f, Exp);
+        }
+
         // 移过去点一下：管理器与 EventSystem 各收各的。返回点中的界面元素
         private string PointAndClick(Vector3 worldPos)
         {
@@ -1638,6 +1762,78 @@ namespace Ale.AnimSimulatorSystem.Tests
                 CollectionAssert.AreEqual(new[] { "drag", "press" }, effects);
             }
             finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 松手后、动作还没停的那一会儿里，在别处按住移动：停在松手的位置（阻尼照常走完），不加进度、不生效
+        [UnityTest]
+        public IEnumerator Driven_ReleasedThenPressElsewhere_Stays(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate)] EAnimActionOperationType type, [Values(0f, 0.2f)] float dampingTime)
+        {
+            UseAutoBars("exp"); // 到 60 才触发，这里最多加到 40
+            CreateManager();
+            var action = Action("driven", type);
+            action.dampingTime = dampingTime;
+            action.progressBarConfigs = new[] { new AnimAction.AnimActionProgressBarConfig { progressName = "exp", progressModifyValue = 40f } };
+            var player = CreatePlayer(action);
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 5f);
+            int effects = 0;
+            Action<AnimActionPlayer, AnimAction> onEffect = (_, __) => effects++;
+            AnimActionPlayer.OnAnimActionTakeEffect += onEffect;
+            try
+            {
+                yield return null;
+                _manager.StartAnimSimulator();
+                PointAt(Vector3.up * 0.3f);
+                _manager.HandleLeftClick(true);
+                // 拖拽到一半；旋转转四分之一圈
+                bool isDrag = type == EAnimActionOperationType.Drag;
+                PointAt(isDrag ? Vector3.up * 0.5f : Vector3.right * 0.3f);
+                _manager.HandleLeftClick(false);
+
+                PointAt(new Vector3(-3f, 2f, 0f));
+                _manager.HandleLeftClick(true);
+                PointAt(new Vector3(-3f, 2.1f, 0f));
+                yield return new WaitForSeconds(0.4f);
+                float expected = isDrag ? 0.5f : 0.25f;
+                Assert.AreEqual(expected, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
+                _manager.TryGetProgressValue("exp", out float exp);
+                Assert.AreEqual(40f * expected, exp, 0.1f);
+                Assert.AreEqual(0, effects);
+                _manager.HandleLeftClick(false);
+            }
+            finally { AnimActionPlayer.OnAnimActionTakeEffect -= onEffect; }
+        }
+
+        // 松手后马上又按在同一个播放器上：离上次起播不到最小间隔的没有反应，过了的重新起播，都不接着拖原来那次
+        [UnityTest]
+        public IEnumerator Drag_PressedAgainWhileEnding_NotContinued()
+        {
+            CreateManager();
+            var action = Action("drag", EAnimActionOperationType.Drag);
+            action.dampingTime = 0f;
+            var player = CreatePlayer(action);
+            FakeActionPlayer.Set(player, "playAnimActionIntervalTime", 0.5f);
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 5f);
+            yield return null;
+            _manager.StartAnimSimulator();
+
+            void DragTo(float height)
+            {
+                PointAt(Vector3.zero);
+                _manager.HandleLeftClick(true);
+                PointAt(Vector3.up * height);
+                _manager.HandleLeftClick(false);
+            }
+
+            DragTo(0.5f);
+            DragTo(0.9f);
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(0.5f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
+
+            yield return new WaitForSeconds(0.6f);
+            DragTo(0.8f);
+            Assert.AreEqual(2, _started.Count);
+            Assert.AreEqual(0.8f, _animator.GetAnimProgress(player.AnimTrackDefault), 0.01f);
         }
 
         // 起播前就松手了的不补：没有人在拖

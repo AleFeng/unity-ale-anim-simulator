@@ -90,6 +90,9 @@ namespace Ale.AnimSimulatorSystem
 
             if (!_animActionPlayerCurrent) return;
 
+            // 角色隐藏与恢复没有事件，每帧比一次
+            if (_isActorHiding != _animActionPlayerCurrent.IsActorHiding) RefreshFade();
+
             // 没指定相机的管理器取 Camera.main，它可能中途换了，要与点击射线保持同一台
             var manager = AnimSimulatorManager.Instance;
             if (manager) WorldCamera = manager.PlayerCamera;
@@ -196,10 +199,9 @@ namespace Ale.AnimSimulatorSystem
             if (!_animActionPlayerCurrent) return;
 
             // 可见的动作没变就不动列表，避免每次进度条跳动都重建一遍
-            if (IsSameActions(_animActionContentList, _animActionPlayerCurrent.GetAnimActionsMeetConditions())) return;
-
-            RebuildListContents(preserveScroll: true);
-            // 可用动作从无到有、从有到无：提示跟着出现、消失
+            if (!IsSameActions(_animActionContentList, _animActionPlayerCurrent.GetAnimActionsMeetConditions()))
+                RebuildListContents(preserveScroll: true);
+            // 可用动作从无到有、从有到无：提示跟着出现、消失。随机类型的次数用完时动作没变，也要判定
             RefreshFade();
         }
 
@@ -246,16 +248,19 @@ namespace Ale.AnimSimulatorSystem
         // 要了淡入却暂时不能淡入的（一条可用动作都没有），先记着，条件变化后由 RefreshFade 补上。
         private bool _isFadeInWanted;
         private bool _isFadeInForced;
-        // 外部最近一次要的是不是展开。光标停在上面、动作却全锁着时先记着，解锁后与淡入一起补上
+        // 外部最近一次要的是不是展开。光标停在上面、动作却全锁着或角色正隐藏时先记着，之后与淡入一起补上
         private bool _isOpenWanted;
+        // 上次判定淡入淡出时 角色是不是隐藏着
+        private bool _isActorHiding;
 
         /// <summary>
         /// 按「外部要的状态」与「现在能不能淡入」重算淡入淡出。
-        /// <para>只有 接受玩家点击且有可用动作的播放器 或 强制操作 时，才淡入。淡出不设此限制。</para>
+        /// <para>只有 接受玩家点击且有可用动作的播放器 或 强制操作 时，才淡入；角色隐藏期间都不淡入。淡出不设此限制。</para>
         /// </summary>
         private void RefreshFade()
         {
-            bool isFadeIn = _isFadeInWanted && (CanFadeIn || _isFadeInForced);
+            _isActorHiding = _animActionPlayerCurrent && _animActionPlayerCurrent.IsActorHiding;
+            bool isFadeIn = _isFadeInWanted && (CanFadeIn || _isFadeInForced) && !_isActorHiding;
             // 状态未变化，不重复触发
             if (_isFadeIn == isFadeIn) return;
 
@@ -264,6 +269,8 @@ namespace Ale.AnimSimulatorSystem
             _isFadeIn = isFadeIn;
             // 重置 打开状态
             _isOpen = false;
+            // 展开着起播、期间光标又移开的，提示圈还留着展开时的大小。当场摆好，免得淡入时闪一下
+            if (_isFadeIn) RefreshClickTipIdleScale(isInstant: true);
             if (_isFadeIn && _isOpenWanted) OpenCloseAnimActionList(true, _isFadeInForced);
         }
 
@@ -284,10 +291,11 @@ namespace Ale.AnimSimulatorSystem
         private bool AcceptsClick => _animActionPlayerCurrent && _animActionPlayerCurrent.IsPlayerOperable;
 
         /// <summary>
-        /// 当前播放器是否需要显示「可点击」的提示：接受玩家点击，而且此刻至少有一条满足条件的动作。
+        /// 当前播放器是否需要显示「可点击」的提示：接受玩家点击，而且此刻至少有一条满足条件的动作；随机类型的还要有次数没用完的。
         /// <para>动作全锁着的播放器点了也没反应，提示「这里能点」只会误导；解锁后由 <see cref="OnConditionInputsChanged"/> 补上淡入。</para>
         /// </summary>
-        private bool CanFadeIn => AcceptsClick && _animActionContentList.Count > 0;
+        private bool CanFadeIn => AcceptsClick && _animActionContentList.Count > 0 &&
+                                  (CanExpandList || _animActionPlayerCurrent.HasPlayableAnimAction(EAnimActionSelectType.Random));
 
         /// <summary>当前播放器是否需要铺开 动画动作列表 让玩家挑一条。没有播放器时视为否。</summary>
         private bool CanExpandList => _animActionPlayerCurrent && _animActionPlayerCurrent.IsAnimActionSelectable;
@@ -413,6 +421,8 @@ namespace Ale.AnimSimulatorSystem
                 //   Random          → TriggerTipOnly   提示圈展开态，列表保持隐藏且不吃射线
                 // ProgressBar 与「没有播放器」在上一级就被 CanFadeIn 挡住，到不了这里。
                 if (!CanFadeIn && !isForceOpen) return;
+                // 角色隐藏着的没淡入，强制打开也一样：先记着，恢复时由 RefreshFade 补上
+                if (!_isFadeIn) return;
                 // 状态未变化，不重复触发
                 if (_isOpen) return;
 

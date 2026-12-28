@@ -345,9 +345,13 @@ namespace Ale.AnimSimulatorSystem
                     return;
                 }
 
-                // 手动播放 将AnimActionPlayer移动到鼠标的位置。
                 if (actionPlayConfig.animActionPlayType == EAnimActionPlayType.Manual)
+                {
+                    // 角色隐藏着，播了也看不见：不播也不扣，与自动触发一致
+                    if (manager.IsActorHiding(actionPlayConfig.actionPlayerName)) return;
+                    // 手动播放 将AnimActionPlayer移动到鼠标的位置。
                     manager.MoveAnimActionPlayerToCursor(actionPlayConfig.actionPlayerName);
+                }
 
                 int loadVersion = _loadVersion;
                 // 自动播放动作

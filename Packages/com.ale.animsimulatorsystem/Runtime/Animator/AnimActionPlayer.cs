@@ -600,6 +600,8 @@ namespace Ale.AnimSimulatorSystem
         {
             // 检查 是否允许操作
             if (!(_isCanOperate ?? IsPlayerOperable)) return false;
+            // 角色看不见，碰撞体却还在
+            if (IsActorHiding) return false;
             // 正在自动补完：玩家已经拖过线了，不能被再按一下打断
             if (_isDragSettlingToEnd && !_isTakeEffectRaised) return false;
 
@@ -643,6 +645,8 @@ namespace Ale.AnimSimulatorSystem
         /// <param name="cursorDeltaDir">光标增量移动向量</param>
         public void OnDragMoveWS(Vector3 cursorWorldPos, Vector3 cursorDeltaDir)
         {
+            // 已经松手了：动作要过一会儿才停，这期间在别处按住移动，不能带着它走
+            if (!_isAnimActionPlaying) return;
             // 不检查 是否允许操作，确保操作中的 动画动作 能够响应拖拽
             // 这一下写不进去的先记着，见 CorDragCatchUp
             _dragCursorWorldPos = IsDrivingAnim() ? (Vector3?)null : cursorWorldPos;
@@ -1507,6 +1511,8 @@ namespace Ale.AnimSimulatorSystem
             // 累计 该动作的 随机播放次数
             _animActionRandomPlayCountMap.TryGetValue(animActionRandom, out int playedCount);
             _animActionRandomPlayCountMap[animActionRandom] = playedCount + 1;
+            // 次数用完等于又锁上了一条：起播途中的那几次通知都早于记次数，这里补一次
+            if (IsRandomLimitReached(animActionRandom)) AnimSimulatorManager.NotifyConditionInputsChanged();
             return true;
         }
 
@@ -1518,6 +1524,9 @@ namespace Ale.AnimSimulatorSystem
             => isActiveAndEnabled && !_isReplacingAnimAction &&
                Time.time - _animActionStartTime >= playAnimActionIntervalTime;
 
+        /// <summary>所属角色是否正隐藏着（退场后还没重新使用的也算）。这期间点不动，提示圈与动作列表也不显示。</summary>
+        internal bool IsActorHiding => animator && animator.IsHiding;
+
         /// <summary>
         /// 进度条要自动触发时，是否得再等等：还不能起播、角色正隐藏着、正等玩家挑动作，或手上的动作没做完。
         /// <para>不会自己结束的不算没做完，否则永远等不到：循环的点击动作，以及不是玩家按下的拖拽、旋转、按压（没有人松手）。
@@ -1528,7 +1537,7 @@ namespace Ale.AnimSimulatorSystem
             get
             {
                 // 角色刚出现、还没应用初始状态时起播，会被随后应用的初始状态盖掉
-                if (!CanStartAnimAction() || _isSelecting || animator && (!animator.IsInitComplete || animator.IsHiding)) return true;
+                if (!CanStartAnimAction() || _isSelecting || IsActorHiding || animator && !animator.IsInitComplete) return true;
                 if (_animActionCurrent == null) return false;
                 switch (_animActionCurrent.actionOperationType)
                 {

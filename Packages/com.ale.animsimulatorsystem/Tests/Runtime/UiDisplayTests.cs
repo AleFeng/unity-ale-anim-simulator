@@ -1,9 +1,11 @@
 using System;
+using System.Collections;
 using System.Reflection;
 using Ale.Toolkit.Runtime;
 using NUnit.Framework;
 using TMPro;
 using UnityEngine;
+using UnityEngine.TestTools;
 using UnityEngine.UI;
 using static Ale.AnimSimulatorSystem.Tests.ProgressBarTests;
 using Object = UnityEngine.Object;
@@ -209,6 +211,68 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             list.SetAnimActionPlayer(NewPlayer(new AnimAction()));
             Assert.AreEqual(Vector3.one, tip.localScale, "复用给没关提示的播放器");
+        }
+
+        // 关着「操作点」：悬停放大之后起播，动作期间光标离开，做完提示圈不出现；再悬停照常放大。开着的一直在
+        [UnityTest]
+        public IEnumerator ActionList_CursorLeftWhilePlaying_TipBackToIdle([Values(false, true)] bool isShowOnIdle)
+        {
+            float idle = isShowOnIdle ? 1f : 0f;
+            var list = NewActionList(out var tip);
+            UseTriggers(list);
+            list.SetAnimActionPlayer(NewPlayer(new AnimAction()));
+            list.ApplyClickTipDisplay(isShowOnIdle, 1f);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(idle, tip.localScale.x, "空闲");
+            list.OpenCloseAnimActionList(true);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(1f, tip.localScale.x, "悬停");
+
+            list.FadeAnimActionList(false); // 起播
+            list.OpenCloseAnimActionList(false); // 离开
+            list.FadeAnimActionList(true); // 做完
+            Assert.AreEqual(idle, tip.localScale.x, "做完，淡入时不能先闪一下");
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(idle, tip.localScale.x, "做完之后");
+
+            list.OpenCloseAnimActionList(true);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(1f, tip.localScale.x, "再悬停");
+            list.OpenCloseAnimActionList(false);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(idle, tip.localScale.x, "再移开");
+        }
+
+        // 随机类型的次数全用完：点了也没反应，提示当场消失，不管最后一次是玩家点的还是进度条播的；另一条解锁后又出现
+        [UnityTest]
+        public IEnumerator ActionList_RandomUsedUp_HidesTip([Values(false, true)] bool isByBar)
+        {
+            var list = NewActionList(out _);
+            var limited = new AnimAction { animName = "a", randomTypePlayLimit = 2 };
+            var player = NewPlayer(limited);
+            FakeActionPlayer.Set(player, "animActionPlayerType", EAnimActionPlayerType.Random);
+            list.SetAnimActionPlayer(player);
+            yield return null;
+
+            void PlayOnce()
+            {
+                if (isByBar) player.PlayAnimActionByType(EAnimActionSelectType.Random);
+                else Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            }
+
+            PlayOnce();
+            Assert.IsTrue(IsFadeIn(list), "还剩一次");
+            PlayOnce();
+            Assert.IsFalse(IsFadeIn(list), "用完了");
+            Assert.IsFalse(player.OnLeftClickDown(Vector3.zero));
+            list.FadeAnimActionList(false);
+            list.FadeAnimActionList(true); // 动作做完，管理器会要一次淡入
+            list.OpenCloseAnimActionList(true);
+            Assert.IsFalse(IsFadeIn(list), "做完之后也不出现");
+            list.OpenCloseAnimActionList(false);
+
+            SetActions(player, limited, new AnimAction { animName = "b" });
+            Assert.IsTrue(IsFadeIn(list), "另一条解锁后");
         }
 
         // 动作列表界面，带一个没有控制器的动画机（没有它悬停展开直接不做事）与提示圈的图片节点

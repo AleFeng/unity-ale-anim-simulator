@@ -885,6 +885,32 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(50f, Value("exp"));
         }
 
+        // 进度条上的手动按钮也一样：看不见时点了不播、不扣、不挪播放器，恢复后照常
+        [UnityTest]
+        public IEnumerator Manual_ActorFadedOut_DoesNothing()
+        {
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", Play(EAnimActionPlayType.Manual)) };
+            CreateManager();
+            var player = CreatePlayer(Action("manual"));
+            player.transform.position = Vector3.right;
+            var actor = _animator.gameObject.AddComponent<AnimActor>();
+            Set(actor, "animator", _animator);
+            _manager.ModifyProgressBars("exp", 100f);
+            yield return Frames(2);
+            var button = _manager.GetProgressBar<UIActionProgressBar>("exp").GetComponent<Button>();
+
+            actor.FadeOut();
+            button.onClick.Invoke();
+            CollectionAssert.IsEmpty(_started);
+            Assert.AreEqual(100f, Value("exp"));
+            Assert.AreEqual(Vector3.right, player.transform.position);
+
+            actor.FadeIn();
+            button.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "manual" }, _started);
+            Assert.AreEqual(50f, Value("exp"));
+        }
+
         // 退场后留着不销毁的，也算隐藏着
         [UnityTest]
         public IEnumerator Auto_ActorExited_WaitsUntilUsedAgain()
