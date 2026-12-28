@@ -25,6 +25,7 @@ namespace Ale.AnimSimulatorSystem.Tests
         private GameObject _root, _model;
         private SpriteRenderer _sprite;
         private UnityAnimator _animator;
+        private UnityAnimator.FUnityStateData[] _states;
 
         [SetUp]
         public void SetUp()
@@ -48,6 +49,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             foreach (var item in _created) Object.DestroyImmediate(item);
             _created.Clear();
             _clips.Clear();
+            _states = null;
         }
 
         #region 搭建
@@ -85,6 +87,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             _animator = _root.AddComponent<UnityAnimator>();
             Set(_animator, "unityAnimator", _model.GetComponent<Animator>());
             Set(_animator, "unityAnimClips", _clips.ToArray());
+            Set(_animator, "unityStateData", _states);
             Set(_animator, "unityAlphaMode", alphaMode);
             Set(_animator, "animFadeDuration", 0.1f);
             typeof(UnityAnimator).GetMethod("OnValidate", BindingFlags.Instance | BindingFlags.NonPublic)
@@ -570,6 +573,57 @@ namespace Ale.AnimSimulatorSystem.Tests
                 Assert.AreEqual(20f, X, 0.001f);
                 Assert.GreaterOrEqual(_sprite.color.a, alpha);
             }
+        }
+
+        // 另一个模型正淡出时清掉，挂在它下面的动作在完成回调里加了状态：默认模型照常淡入并播放，移除后照常淡出
+        [UnityTest]
+        public IEnumerator ClearAllAnim_WhileFadingOut_StateAddedInCallback_ShowsAndFadesOut()
+        {
+            AddClip("a", 10f, 10f);
+            AddClip("act", 5f, 5f, 60f);
+            var part = new GameObject("part");
+            part.transform.SetParent(_root.transform);
+            var partSprite = part.AddComponent<SpriteRenderer>();
+            partSprite.sprite = _sprite.sprite;
+            _states = new[]
+            {
+                new UnityAnimator.FUnityStateData { stateName = "idle", unityAnimDatas = new[] { new AnimData("a", Low, isLoop: true) } },
+                new UnityAnimator.FUnityStateData { stateName = "ride", unityAnimator = part.AddComponent<Animator>(), unityAnimDatas = new AnimData[0] },
+            };
+            yield return Activate(EUnityAlphaMode.SpriteRenderer);
+            _animator.FadeAnimator(false);
+            _animator.AddAnimState("ride");
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return null;
+            Assert.IsFalse(_model.activeSelf);
+            Assert.AreEqual(1f, partSprite.color.a, 0.001f);
+
+            var player = FakeActionPlayer.Create(_animator);
+            player.transform.SetParent(part.transform);
+            player.SetSelectedAnimAction(new AnimAction { actionName = "act", animName = "act" });
+            int completes = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ => { completes++; _animator.AddAnimState("idle"); }));
+            Set(_animator, "animFadeDuration", 60f);
+            _animator.RemoveAnimState("ride");
+            yield return new WaitForSecondsRealtime(0.1f);
+            Assert.That(partSprite.color.a, Is.GreaterThan(0f).And.LessThan(1f));
+
+            Set(_animator, "animFadeDuration", 0.1f);
+            _animator.ClearAllAnim();
+            Assert.AreEqual(1, completes);
+            Assert.IsFalse(part.activeSelf);
+            Assert.AreEqual(0f, _animator.GetAnimProgress(player.AnimTrackDefault), "被清掉的动作不留在轨道上");
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return null;
+            Assert.IsTrue(_model.activeSelf);
+            Assert.AreEqual(1f, _sprite.color.a, 0.001f);
+            Assert.AreEqual(10f, X, 0.001f, "状态的动画在播");
+
+            _animator.RemoveAnimState("idle");
+            yield return new WaitForSecondsRealtime(0.3f);
+            yield return null;
+            Assert.AreEqual(0f, _sprite.color.a, 0.001f);
+            Assert.IsFalse(_model.activeSelf);
         }
 
         [UnityTest]

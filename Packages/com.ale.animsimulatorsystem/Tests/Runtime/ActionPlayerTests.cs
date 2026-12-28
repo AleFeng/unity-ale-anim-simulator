@@ -945,6 +945,46 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsNull(other.AnimActionCurrent);
         }
 
+        // 清掉时播放器所在的模型正淡出，停用它触发的完成回调里又让别的播放器起播：照常播完
+        [UnityTest]
+        public IEnumerator Click_ClearAllAnim_WhileModelFadingOut_OtherPlayedInCallback_Completes([Values(0f, 0.1f)] float startDelay)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle" }, new FAnimStateData { stateName = "ride", renderer = part });
+            var player = FakeActionPlayer.Create(_animator);
+            var other = FakeActionPlayer.Create(_animator);
+            player.transform.SetParent(part.transform);
+            player.SetSelectedAnimAction(Action("a"));
+            var next = Action("next");
+            next.startDelayTime = startDelay;
+            other.SetSelectedAnimAction(next);
+            yield return null;
+            _animator.SwitchAnimStateArray(new[] { "idle", "ride" });
+            yield return new WaitForSeconds(0.1f);
+            _animator.Duration = 0.4f;
+            int completes = 0, nextCompletes = 0;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero, _ =>
+            {
+                completes++;
+                Assert.IsTrue(other.OnLeftClickDown(Vector3.zero, __ => nextCompletes++));
+            }));
+            _animator.FadeDuration = 60f; // 卡顿的一帧里也淡不完
+            _animator.RemoveAnimState("ride");
+            yield return null;
+
+            _animator.ClearAllAnim();
+            Assert.AreEqual(1, completes);
+            Assert.AreSame(next, other.AnimActionCurrent);
+            Assert.AreEqual(0, nextCompletes);
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreNotEqual(0, _animator.GetAnimPlayToken(other.AnimTrackDefault), "新动作的动画没有被清掉");
+            Assert.AreEqual(0, nextCompletes);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(1, completes);
+            Assert.AreEqual(1, nextCompletes);
+            Assert.IsNull(other.AnimActionCurrent);
+        }
+
         // 几个播放器都在播时清掉，前一个的完成回调抛了异常：报出来，后面的照样结束
         [UnityTest]
         public IEnumerator Click_ClearAllAnim_CallbackThrows_OthersStillEnd()

@@ -1277,22 +1277,16 @@ namespace Ale.AnimSimulatorSystem
 
             // 先快照：Complete 会同步跑完成回调，而回调里带着 _dicRendererFadeHandle.Remove，
             // 直接在字典上 foreach 会撞 InvalidOperationException。
-            _fadeHandleScratch.Clear();
-            foreach (var kv in _dicRendererFadeHandle)
-                _fadeHandleScratch.Add(kv.Value);
-
-            foreach (var handle in _fadeHandleScratch)
+            // 每次新建：停用物体触发的动作完成回调里可能又进到这里，不能共用一张表。
+            foreach (var handle in new List<ToolkitTweenHandle>(_dicRendererFadeHandle.Values))
             {
                 if (complete) handle.Complete();
                 else handle.Kill();
             }
 
-            _fadeHandleScratch.Clear();
-            _dicRendererFadeHandle.Clear();
+            // 推到终点的已各自移除，留下的是完成回调里新登记的，不能清
+            if (!complete) _dicRendererFadeHandle.Clear();
         }
-
-        // 上面那趟结清用的暂存表，提为字段免得每次都新分配。
-        private readonly List<ToolkitTweenHandle> _fadeHandleScratch = new List<ToolkitTweenHandle>();
 
         #endregion
 
@@ -1358,25 +1352,23 @@ namespace Ale.AnimSimulatorSystem
         {
             // 移除所有状态
             _listStateCurrent.Clear();
-            _statesBeforeStart = null;
+            // 还没 Start 就退了场的（空列表）照旧为空，否则初始状态又会冒出来
+            if (_statesBeforeStart?.Count > 0) _statesBeforeStart = null;
             _waitingRenderers.Clear();
 
             // 清除所有 挂起中的 起播延时 与 单次完成计时
             ClearAllAnimStartDelay();
             ClearAllOnceComplete();
-            // 在途的淡入淡出也要结清：它会持续向渲染器写透明度，其完成回调还会再清一次动画。
-            // 推到终点而非掐断，避免把渲染器停在半透明的中途状态。
-            ClearAllRendererFade(complete: true);
 
             // 默认渲染器
             ClearRenderer(DefaultRenderer);
 
-            // 其他渲染器
-            foreach (var kv in _dicRendererUsageCount)
-                ClearRenderer(kv.Key);
+            // 其他渲染器。遍历副本：清动画会同步触发后端自己的事件，那里可能又增删状态
+            foreach (var rendererComp in new List<Component>(_dicRendererUsageCount.Keys))
+                ClearRenderer(rendererComp);
             // 用 PlayAnim 指定渲染器播的，不一定进过状态
-            foreach (var kv in _trackToRenderer)
-                ClearRenderer(kv.Value);
+            foreach (var rendererComp in new List<Component>(_trackToRenderer.Values))
+                ClearRenderer(rendererComp);
             _dicRendererUsageCount.Clear();
             // ClearRenderer 只清了各渲染器名下的调度，外层这张表本身还留着一堆空字典
             _dicRendererTrackToLoopHandle.Clear();
@@ -1387,7 +1379,10 @@ namespace Ale.AnimSimulatorSystem
             _trackToRenderer.Clear();
             _trackToPlayToken.Clear();
 
-            // 必须最后：完成回调里可能又起播，不能再被清掉
+            // 下面两步会触发动作的完成回调，里面可能又加状态、起播，所以都要等全部清完。
+            // 在途的淡入淡出也要结清：它会持续向渲染器写透明度，其完成回调还会再清一次动画。
+            // 推到终点而非掐断，避免把渲染器停在半透明的中途状态。
+            ClearAllRendererFade(complete: true);
             OnAllAnimCleared?.Invoke();
         }
 

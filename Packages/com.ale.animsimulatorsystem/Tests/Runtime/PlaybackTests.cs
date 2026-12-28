@@ -1042,6 +1042,183 @@ namespace Ale.AnimSimulatorSystem.Tests
             CollectionAssert.Contains(_animator.Calls, "Clear:part");
         }
 
+        // 模型正淡出时清掉，挂在它下面的动作在完成回调里加了状态：照常显示并播放，之后移除它也照常淡出
+        [UnityTest]
+        public IEnumerator ClearAllAnim_WhileFadingOut_StateAddedInCallback_ShowsAndFadesOut([Values(false, true)] bool isBodySelf)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            _animator = FakeAnimator.Create(false, isBodySelf,
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } },
+                new FAnimStateData { stateName = "ride", renderer = part, animDatas = new[] { new AnimData("ride", 11, isLoop: true) } });
+            _animator.StateInitList = new[] { "ride" };
+            yield return new WaitForSeconds(0.2f);
+            int completes = 0;
+            PlayUnder(part, _ => { completes++; _animator.AddAnimState("idle"); });
+            _animator.FadeDuration = 60f; // 卡顿的一帧里也淡不完
+            _animator.RemoveAnimState("ride");
+            yield return null;
+
+            _animator.FadeDuration = 0.4f;
+            _animator.ClearAllAnim();
+            Assert.AreEqual(1, completes);
+            Assert.AreEqual(0f, _animator.AlphaOf(part));
+            yield return AssertFades(_animator.Body, 0f, true, 0.6f);
+            Assert.AreEqual($"Play:{_animator.Body.name}:10:idle", _animator.Calls.Last());
+            Assert.AreNotEqual(0, _animator.GetAnimPlayToken(10), "动画的登记也要留着");
+
+            _animator.RemoveAnimState("idle");
+            yield return AssertFades(_animator.Body, 1f, false, 0.6f);
+            Assert.AreEqual(0, _animator.GetAnimPlayToken(10));
+        }
+
+        // 两个模型都在淡出时清掉，前一个的完成回调里又加了后一个的状态：后一个照常淡入，不被推到终点后停用
+        [UnityTest]
+        public IEnumerator ClearAllAnim_TwoFadingOut_OtherStateAddedInCallback_Shows([Values(false, true)] bool isPartFirst)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            CreateActorWithPart(part, "idle", "ride");
+            yield return new WaitForSeconds(0.2f);
+            var shown = isPartFirst ? _animator.Body : part;
+            float alphaInCallback = 0f;
+            PlayUnder(isPartFirst ? part : _animator.Body, _ =>
+            {
+                alphaInCallback = _animator.AlphaOf(shown);
+                _animator.AddAnimState(isPartFirst ? "idle" : "ride");
+            });
+            _animator.FadeDuration = 60f;
+            // 登记表里空出来的位置后进先出，后移除的反而先推到终点
+            _animator.RemoveAnimState(isPartFirst ? "idle" : "ride");
+            _animator.RemoveAnimState(isPartFirst ? "ride" : "idle");
+            yield return null;
+
+            _animator.FadeDuration = 0.4f;
+            _animator.ClearAllAnim();
+            Assert.Greater(alphaInCallback, 0f, "回调来的时候，后一个还没推到终点");
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(1f, _animator.AlphaOf(shown));
+            Assert.IsTrue(shown.gameObject.activeSelf);
+            Assert.AreEqual(0f, _animator.AlphaOf(isPartFirst ? part : _animator.Body));
+            Assert.AreEqual(isPartFirst ? "Play:body:10:idle" : "Play:part:11:ride", _animator.Calls.Last());
+        }
+
+        // 完成回调里加了状态又清一次：不报错，什么都不剩。两个模型都在淡出，里外两次要结清的是同一批
+        [UnityTest]
+        public IEnumerator ClearAllAnim_ClearedAgainInCallback_NothingLeft([Values(false, true)] bool isAddedBefore)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            CreateActorWithPart(part, "idle", "ride");
+            yield return new WaitForSeconds(0.2f);
+            int completes = 0;
+            foreach (var model in new[] { part, _animator.Body })
+                PlayUnder(model, _ =>
+                {
+                    if (++completes > 2) return;
+                    if (isAddedBefore && model == part) _animator.AddAnimState("run");
+                    _animator.ClearAllAnim();
+                });
+            _animator.FadeDuration = 60f;
+            _animator.SwitchAnimStateArray(new string[0]);
+            yield return null;
+
+            _animator.FadeDuration = 0.4f;
+            _animator.ClearAllAnim();
+            Assert.AreEqual(2, completes);
+            _animator.Log.Clear();
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(2, completes);
+            CollectionAssert.IsEmpty(_animator.Log, "没有还在走的淡入淡出，也没有动画");
+            foreach (int track in new[] { 10, 11 }) Assert.AreEqual(0, _animator.GetAnimPlayToken(track));
+
+            // 状态名单也是空的：同一个状态加得上，照常显示
+            _animator.AddAnimState("run");
+            yield return new WaitForSeconds(0.6f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            CollectionAssert.AreEqual(new[] { "Play:body:10:run" }, _animator.Calls);
+        }
+
+        // 清动画触发的后端事件里又加了状态：不报错，照样清完，正在播的点击动作也收到通知
+        [UnityTest]
+        public IEnumerator ClearAllAnim_StateAddedInClearEvent_StillFinishes([Values(false, true)] bool isFadingOut)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            CreateActorWithPart(part, "ride");
+            yield return new WaitForSeconds(0.2f);
+            int completes = 0;
+            PlayUnder(_animator.transform, _ => completes++);
+            _animator.FadeDuration = 60f;
+            if (isFadingOut) _animator.RemoveAnimState("ride");
+            yield return null;
+            int clears = 0;
+            _animator.OnClear = () =>
+            {
+                if (++clears == 2) _animator.AddAnimState("idle"); // 第一次是默认模型，第二次是 part
+            };
+            _animator.ClearAllAnim();
+            Assert.GreaterOrEqual(clears, 2);
+            Assert.AreEqual(1, completes);
+            Assert.AreEqual(0, _animator.GetAnimPlayToken(11));
+        }
+
+        // 没有动作在播：正淡出的直接隐藏，正淡入的直接全显，不留状态与动画
+        [UnityTest]
+        public IEnumerator ClearAllAnim_WhileFading_SnapsToEnd([Values(false, true)] bool isFadeIn)
+        {
+            CreateActorWithPart(FakeAnimator.NewRenderer("part"));
+            yield return null;
+            _animator.FadeDuration = isFadeIn ? 60f : 0.02f;
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.1f);
+            _animator.FadeDuration = 60f;
+            if (!isFadeIn) _animator.RemoveAnimState("idle");
+            yield return null;
+
+            _animator.ClearAllAnim();
+            Assert.AreEqual(isFadeIn ? 1f : 0f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual(isFadeIn, _animator.Body.gameObject.activeSelf);
+            Assert.AreEqual(0, _animator.GetAnimPlayToken(10));
+            Assert.IsTrue(_animator.Calls.Last().StartsWith("Clear:"));
+            _animator.Log.Clear();
+            yield return new WaitForSeconds(0.6f);
+            CollectionAssert.IsEmpty(_animator.Log);
+
+            _animator.AddAnimState("idle");
+            CollectionAssert.AreEqual(new[] { "Play:body:10:idle" }, _animator.Calls, "状态已清空，重新加得上");
+        }
+
+        // 还没 Start 就退场再清：始终不出现，之后再加状态照常显示。只清不退场的，照常应用初始状态
+        [UnityTest]
+        public IEnumerator ClearAllAnim_BeforeStart_OnlyExitedStaysHidden([Values(false, true)] bool isExited, [Values(false, true)] bool isDisplayOnInit)
+        {
+            _animator = FakeAnimator.Create(isDisplayOnInit, new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
+            _animator.StateInitList = new[] { "idle" };
+            if (isExited) _animator.DestroyAnim(out _);
+            _animator.ClearAllAnim();
+            if (isExited)
+                for (float time = 0f; time < 0.2f; time += Time.deltaTime)
+                {
+                    Assert.AreEqual(0f, _animator.AlphaOf(_animator.Body));
+                    Assert.IsFalse(_animator.Body.gameObject.activeSelf);
+                    yield return null;
+                }
+            else yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(isExited ? 0 : 1, _animator.Calls.Count(x => x.StartsWith("Play:")));
+            if (isExited) _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreEqual(1f, _animator.AlphaOf(_animator.Body));
+            Assert.AreEqual("Play:body:10:idle", _animator.Calls.Last());
+        }
+
+        // 在挂到模型下面的播放器上播一条很长的点击动作
+        private void PlayUnder(Component model, Action<AnimActionPlayer> onComplete)
+        {
+            var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "act" });
+            FakeActionPlayer.Set(player, "animTrackSubDefault", _animator.GetComponentsInChildren<AnimActionPlayer>(true).Length); // 各用各的轨道
+            player.transform.SetParent(model.transform);
+            _animator.Duration = 60f;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, onComplete);
+            Assert.IsNotNull(player.AnimActionCurrent);
+        }
+
         // 没有状态、靠「初始化时显示」露面的角色
         [UnityTest]
         public IEnumerator Actor_DisplayOnInitWithoutState_HidesAndReturns()
