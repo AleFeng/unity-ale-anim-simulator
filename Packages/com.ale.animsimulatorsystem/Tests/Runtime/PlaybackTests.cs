@@ -1470,6 +1470,72 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(1, _animator.Calls.Count(x => x.StartsWith("Resume:")));
         }
 
+        // 动画的起播事件里停掉同一条轨道上别的动画（被它盖住的，或刚插播上去的）：它自己接着播，之后停得掉，底下的照常恢复。
+        // self：插播的那条在自己的起播事件里停掉自己
+        [UnityTest]
+        public IEnumerator StopAnim_OtherInPlayEvent_KeepsPlaying([Values("covered", "over", "self")] string which, [Values(false, true)] bool isLoop)
+        {
+            _animator = FakeAnimator.Create();
+            yield return null; // 等 Start 跑完
+            var other = Loop("other");
+            _animator.PlayAnim(Loop("idle"));
+            if (which == "covered") _animator.PlayAnim(other);
+            var data = new AnimData("act", 10, isLoop: isLoop);
+            int completes = 0;
+            _animator.OnPlay = _ =>
+            {
+                _animator.OnPlay = null;
+                if (which == "self") _animator.OnPlay = x => _animator.StopAnim(other);
+                if (which != "covered") _animator.PlayAnim(other);
+                _animator.StopAnim(other);
+            };
+            _animator.PlayAnim(data, _ => completes++);
+            _animator.OnPlay = null;
+            Assert.IsTrue(_animator.IsAnimCurrent(data));
+            Assert.AreEqual(which == "covered" ? "Play:body:10:act" : "Resume:body:10:act", _animator.Calls.Last(), "画面上也是它");
+            Assert.AreNotEqual(0, _animator.GetAnimPlayToken(10));
+
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(isLoop ? 0 : 1, completes);
+            _animator.StopAnim(data);
+            Assert.AreEqual("Resume:body:10:idle", _animator.Calls.Last());
+        }
+
+        // 起播事件里先移除同一条轨道的状态（轨道跟着清掉）、再停掉自己：完成回调不来
+        [UnityTest]
+        public IEnumerator StopAnim_InOwnPlayEvent_AfterStateRemoved_NoComplete()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle") } });
+            yield return null; // 等 Start 跑完
+            _animator.AddAnimState("idle");
+            var data = new AnimData("act", 10);
+            int completes = 0;
+            _animator.OnPlay = _ => { _animator.RemoveAnimState("idle"); _animator.StopAnim(data); };
+            _animator.PlayAnim(data, _ => completes++);
+            yield return new WaitForSeconds(0.3f);
+            Assert.AreEqual(0, completes);
+        }
+
+        // 在自己的起播事件里停掉、又播同一条，接着抛异常：后播的那条仍停得掉
+        [UnityTest]
+        public IEnumerator StopAnim_InOwnPlayEvent_ReplayedThenThrows_CanBeStopped()
+        {
+            _animator = FakeAnimator.Create();
+            yield return null; // 等 Start 跑完
+            var data = Loop("act");
+            _animator.OnPlay = _ =>
+            {
+                _animator.OnPlay = null;
+                _animator.StopAnim(data);
+                _animator.PlayAnim(data);
+                throw new InvalidOperationException("host");
+            };
+            Assert.Throws<InvalidOperationException>(() => _animator.PlayAnim(data));
+            Assert.IsTrue(_animator.IsAnimCurrent(data));
+            _animator.StopAnim(data);
+            Assert.AreEqual("Stop:body:10", _animator.Calls.Last());
+        }
+
         // 在自己的起播事件里又播同一条（没停）：不重复登记，完成回调照常来一次
         [UnityTest]
         public IEnumerator PlayAnim_SameAgainInOwnPlayEvent_CompletesOnce()
@@ -1675,6 +1741,8 @@ namespace Ale.AnimSimulatorSystem.Tests
         private sealed class StartHook
         {
             public Action Call;
+            /// <summary>只认这条动画的开始事件，只对 Spine 有用。</summary>
+            public string Only;
             private readonly Component _backend;
 
             public StartHook(GameObject actor)
@@ -1698,7 +1766,11 @@ namespace Ale.AnimSimulatorSystem.Tests
             }
 
             private object SpineState => _backend.GetType().GetProperty("AnimationState").GetValue(_backend);
-            private void OnSpineStart(object entry) => Raise();
+            private void OnSpineStart(object entry)
+            {
+                object animation = entry.GetType().GetProperty("Animation").GetValue(entry);
+                if (Only == null || Only == (string)animation.GetType().GetProperty("Name").GetValue(animation)) Raise();
+            }
             private void OnCubismBegin(int id) => Raise();
 
             private void Raise()
@@ -1773,6 +1845,118 @@ namespace Ale.AnimSimulatorSystem.Tests
                 yield return new WaitForSeconds(0.5f);
                 if (isSpine) StringAssert.DoesNotContain(other, hook.Playing);
                 else Assert.AreEqual("0 层", hook.Playing);
+            }
+            finally { Object.DestroyImmediate(actor); }
+        }
+
+        // 真的后端：动画的开始事件里停掉被它盖住的，或插播一条又停掉：它自己接着播，之后停得掉
+        [UnityTest]
+        public IEnumerator RealBackend_OtherStoppedInStartEvent_KeepsPlaying(
+            [Values("Actor_Test_1", "Koharu")] string actorName, [Values("covered", "over", "self")] string which)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Demo/Assets/Actors/{actorName}/{actorName}.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            bool isSpine = actorName == "Actor_Test_1";
+            string main = isSpine ? "aware" : "face01", otherName = isSpine ? "dance" : "face02";
+            var actor = Object.Instantiate(prefab);
+            try
+            {
+                var animator = actor.GetComponentInChildren<AnimatorBase>(true);
+                yield return new WaitForSeconds(0.5f);
+                animator.ClearAllAnim();
+                yield return new WaitForSeconds(0.3f);
+                var hook = new StartHook(actor);
+                int track = FakeActionPlayer.Create(animator, new AnimAction { animName = main }).AnimTrackDefault;
+                var other = new AnimData(otherName, track, isLoop: true);
+                var data = new AnimData(main, track, isLoop: true);
+                if (which == "covered") animator.PlayAnim(other);
+                hook.Call = () =>
+                {
+                    if (which == "self") hook.Call = () => animator.StopAnim(other);
+                    if (which != "covered") animator.PlayAnim(other);
+                    animator.StopAnim(other);
+                };
+                animator.PlayAnim(data);
+                yield return new WaitForSeconds(1f);
+                Assert.IsTrue(animator.IsAnimCurrent(data));
+                if (isSpine) StringAssert.Contains(main, hook.Playing);
+                else Assert.AreEqual("1 层", hook.Playing);
+
+                animator.StopAnim(data);
+                yield return new WaitForSeconds(1f);
+                if (isSpine) StringAssert.DoesNotContain(main, hook.Playing);
+                else Assert.AreEqual("0 层", hook.Playing);
+            }
+            finally { Object.DestroyImmediate(actor); }
+        }
+
+        // 真的后端：开始事件的处理函数一直订阅着，每次都插播一条又停掉。恢复也会再来一次开始事件，不能没完没了
+        [UnityTest]
+        public IEnumerator RealBackend_AlwaysInterruptsInStartEvent_Ends([Values("Actor_Test_1", "Koharu")] string actorName)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Demo/Assets/Actors/{actorName}/{actorName}.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            bool isSpine = actorName == "Actor_Test_1";
+            var actor = Object.Instantiate(prefab);
+            try
+            {
+                var animator = actor.GetComponentInChildren<AnimatorBase>(true);
+                yield return new WaitForSeconds(0.5f);
+                animator.ClearAllAnim();
+                yield return new WaitForSeconds(0.3f);
+                var hook = new StartHook(actor);
+                int track = FakeActionPlayer.Create(animator, new AnimAction { animName = "any" }).AnimTrackDefault;
+                var data = new AnimData(isSpine ? "aware" : "face01", track, isLoop: true);
+                int raised = 0;
+                void Interrupt()
+                {
+                    if (++raised > 30) return; // 修坏了也不卡死编辑器
+                    var other = new AnimData(isSpine ? "dance" : "face02", track, isLoop: true);
+                    animator.PlayAnim(other);
+                    hook.Call = Interrupt;
+                    animator.StopAnim(other);
+                }
+                hook.Call = Interrupt;
+                hook.Only = "aware"; // 插播那条自己的开始事件不算
+                animator.PlayAnim(data);
+                hook.Call = null;
+                Assert.Less(raised, 30);
+
+                animator.StopAnim(data);
+                yield return new WaitForSeconds(1f);
+                if (isSpine) Assert.AreEqual("<none>", hook.Playing);
+                else Assert.AreEqual("0 层", hook.Playing);
+            }
+            finally { Object.DestroyImmediate(actor); }
+        }
+
+        // 真的 Spine 角色：由玩家驱动进度的反向动画，在开始事件里就被盖住。恢复时仍在起播时该在的结尾，不是开头
+        [UnityTest]
+        public IEnumerator RealBackend_ReverseDriven_CoveredInStartEvent_ResumesAtEnd([Values(false, true)] bool isStoppedLater)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Demo/Assets/Actors/Actor_Test_1/Actor_Test_1.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            var actor = Object.Instantiate(prefab);
+            try
+            {
+                var animator = actor.GetComponentInChildren<AnimatorBase>(true);
+                yield return new WaitForSeconds(0.5f);
+                animator.ClearAllAnim();
+                var hook = new StartHook(actor);
+                int track = FakeActionPlayer.Create(animator, new AnimAction { animName = "aware" }).AnimTrackDefault;
+                var data = new AnimData("aware", track, isLoop: false, isReverse: true, speed: 0f) { isProgressDriven = true, progressCovered = 1f };
+                var other = new AnimData("dance", track, isLoop: true);
+                hook.Call = () =>
+                {
+                    animator.PlayAnim(other);
+                    if (!isStoppedLater) animator.StopAnim(other);
+                };
+                animator.PlayAnim(data);
+                yield return null;
+                if (isStoppedLater) animator.StopAnim(other);
+                yield return null;
+                Assert.IsTrue(animator.IsAnimCurrent(data));
+                Assert.AreEqual(1f, animator.GetAnimProgress(track), 0.01f);
             }
             finally { Object.DestroyImmediate(actor); }
         }

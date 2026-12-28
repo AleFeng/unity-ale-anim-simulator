@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 この方法では `main` の最新コミットが入ります。**バージョンを固定するには、URL 全体のいちばん末尾に `#<tag>` を付けます**（必ず `?path=` の後ろに置いてください）：
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.18.0
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.18.1
 ```
 
 利用できるタグは [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases) をご覧ください。

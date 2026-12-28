@@ -796,8 +796,8 @@ namespace Ale.AnimSimulatorSystem
         private readonly Dictionary<int, int> _trackToPlayToken = new Dictionary<int, int>();
         private int _playTokenNext;
 
-        // 正在交给后端起播、还没登记到轨道上的动画数据:要登记进的列表。起播触发的后端事件里来停它的，从这里拿掉，起播返回后当场停
-        private readonly Dictionary<AnimData, List<AnimData>> _startingAnims = new Dictionary<AnimData, List<AnimData>>();
+        // 正在交给后端起播的动画数据。起播触发的后端事件里来停它的，从这里拿掉，起播返回后再停后端。值为途中恢复过没有
+        private readonly Dictionary<AnimData, bool> _startingAnims = new Dictionary<AnimData, bool>();
 
         /// <summary>
         /// 取某条轨道当前的播放令牌。0 表示该轨道上没有由本类发起的播放。
@@ -958,36 +958,38 @@ namespace Ale.AnimSimulatorSystem
             }
             // 检查，是否 已经在播放 该动画数据。
             // 引用地址作为唯一标识：外部调用接口时一般会 new 一份新数据，引用地址是唯一的。
-            // 正在起播的也算；列表已经换新的不算，那是在起播事件里清空或移除后又加回来的。
-            if (animDataListPlaying.Contains(animData) ||
-                _startingAnims.TryGetValue(animData, out var listStarting) && listStarting == animDataListPlaying) return true;
+            if (animDataListPlaying.Contains(animData)) return true;
 
             WarnIfTrackUsedByOtherRenderer(rendererParam, trackIndex);
 
-            // 盖住由玩家驱动进度的动画时，先记下它的位置：各后端恢复时都从头起播
+            // 盖住由玩家驱动进度的动画时，先记下它的位置：各后端恢复时都从头起播。还在起播的读不准，沿用起播前写好的
             if (animDataListPlaying.Count > 0)
             {
                 var animDataCovered = animDataListPlaying[animDataListPlaying.Count - 1];
-                if (animDataCovered.isProgressDriven) animDataCovered.progressCovered = GetAnimProgress(trackIndex);
+                if (animDataCovered.isProgressDriven && !_startingAnims.ContainsKey(animDataCovered)) animDataCovered.progressCovered = GetAnimProgress(trackIndex);
             }
 
             // 交给后端播放。起播会同步触发后端自己的事件，那里可能清空、把这条轨道换给别的状态、又插播别的
             int clearCount = _clearCount;
             int index = animDataListPlaying.Count;
             if (index == 0) _trackToRenderer[trackIndex] = rendererParam; // 先记归属，在那里清空才清得到它
-            _startingAnims[animData] = animDataListPlaying;
-            bool isStopped;
-            try { if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false; }
-            finally { isStopped = !_startingAnims.Remove(animData); }
+            // 先排进去：在那里停掉被它盖住的、插播又停掉别的，才知道轨道上该播的是它
+            animDataListPlaying.Add(animData);
+            _startingAnims[animData] = false;
+            bool isPlayed = false, isStopped;
+            try { isPlayed = PlayAnimOnRenderer(rendererParam, animData, trackIndex); }
+            finally
+            {
+                isStopped = !_startingAnims.Remove(animData);
+                if (!isPlayed && !isStopped) animDataListPlaying.Remove(animData); // 停过又重播的，那次登记要留着
+            }
+            if (!isPlayed) return false;
             if (clearCount != _clearCount) return true;
 
-            // 记录 新动画 与 轨道归属、并推进播放令牌。轨道已经换给别的状态的不记，免得盖掉人家的
+            // 记录 轨道归属、并推进播放令牌。轨道已经换给别的状态的、上面又插播了别的不记，免得盖掉人家的
             if (_trackToAnimDataListPlayingMap.TryGetValue(trackIndex, out var listNow) && listNow == animDataListPlaying)
             {
-                // 插播的排在它上面，播完接着恢复它
-                bool isCovered = animDataListPlaying.Count > index;
-                if (!isStopped) animDataListPlaying.Insert(Mathf.Min(index, animDataListPlaying.Count), animData);
-                if (!isCovered)
+                if (isStopped ? animDataListPlaying.Count <= index : IsAnimCurrent(animData))
                 {
                     _trackToRenderer[trackIndex] = rendererParam;
                     if (isStopped) StopTrackTop(trackIndex, animDataListPlaying);
@@ -1027,8 +1029,8 @@ namespace Ale.AnimSimulatorSystem
             // 取消可能仍在计时的 单次播放完成回调
             CancelOnceComplete(animData);
 
-            // 还在起播、没登记：PlayAnimImmediate 会接着停掉它
-            if (_startingAnims.Remove(animData)) return;
+            // 赶在找列表之前：起播触发的事件里先移除状态、再停它的，列表已经不在了
+            bool isStarting = _startingAnims.Remove(animData);
 
             // 获取 当前轨道上 正在播放的动画列表
             int trackIndex = animData.AnimTrack;
@@ -1039,6 +1041,9 @@ namespace Ale.AnimSimulatorSystem
             if (index < 0) return;
 
             animDataListPlaying.RemoveAt(index);
+
+            // 起播返回后，由 PlayAnimImmediate 停后端
+            if (isStarting) return;
 
             // 移除的是被压住的那条：轨道上播的是别的动画，不能动它
             if (index < animDataListPlaying.Count) return;
@@ -1052,10 +1057,16 @@ namespace Ale.AnimSimulatorSystem
             var rendererComp = ResolveTrackRenderer(trackIndex);
             if (!rendererComp) return;
 
-            if (animDataListPlaying.Count > 0)
+            // 栈里还压着别的动画：恢复播放上一条。
+            // 还在起播的只恢复一次：恢复又会触发开始事件，在那里每次都插播又停掉的话会没完没了
+            var animDataResume = animDataListPlaying.Count > 0 ? animDataListPlaying[animDataListPlaying.Count - 1] : null;
+            if (animDataResume != null && _startingAnims.TryGetValue(animDataResume, out bool isResumed))
             {
-                // 栈里还压着别的动画：恢复播放上一条
-                var animDataResume = animDataListPlaying[animDataListPlaying.Count - 1];
+                if (isResumed) animDataResume = null;
+                else _startingAnims[animDataResume] = true;
+            }
+            if (animDataResume != null)
+            {
                 // 先记令牌：恢复触发的后端事件里可能又停掉它、轨道空出来
                 _trackToPlayToken[trackIndex] = ++_playTokenNext;
                 StopAnimOnRenderer(rendererComp, trackIndex, animDataResume);
@@ -1063,7 +1074,7 @@ namespace Ale.AnimSimulatorSystem
             }
             else
             {
-                // 栈里没有别的动画，直接停止该轨道
+                // 没有要恢复的，直接停止该轨道
                 StopAnimOnRenderer(rendererComp, trackIndex, null);
                 _trackToPlayToken.Remove(trackIndex);
             }
