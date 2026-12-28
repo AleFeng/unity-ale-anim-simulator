@@ -275,6 +275,40 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsTrue(IsFadeIn(list), "另一条解锁后");
         }
 
+#if UNITY_EDITOR
+        // 演示的列表预制体，淡入要播 0.4 秒左右，播完之前动画机不理会展开与收起。这期间光标进进出出，淡入完按最后一次来
+        [UnityTest]
+        public IEnumerator ActionList_HoverWhileFadingIn_LastOneWins(
+            [Values(0.05f, 0.15f, 0.25f)] float at, [Values(false, true)] bool isRandom, [Values(false, true)] bool isBack)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Demo/Assets/UI/AnimActionList/UIAnimActionList.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            _root.AddComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var list = Object.Instantiate(prefab, _root.transform).GetComponent<UIAnimActionList>();
+            var animator = (Animator)typeof(UIAnimActionList).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+            yield return Frames(3);
+            var player = NewPlayer(new AnimAction());
+            if (isRandom) FakeActionPlayer.Set(player, "animActionPlayerType", EAnimActionPlayerType.Random);
+            string open = isRandom ? "A_TipOnly" : "A_ListOpen";
+            list.SetAnimActionPlayer(player);
+            yield return new WaitForSeconds(at);
+
+            list.OpenCloseAnimActionList(true);
+            yield return Frames(2);
+            list.OpenCloseAnimActionList(false);
+            yield return Frames(2);
+            if (isBack) list.OpenCloseAnimActionList(true);
+            bool isOpened = false;
+            for (float end = Time.time + 1.5f; Time.time < end;)
+            {
+                isOpened |= animator.GetCurrentAnimatorStateInfo(0).IsName(open) || animator.GetNextAnimatorStateInfo(0).IsName(open);
+                yield return null;
+            }
+            Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName(isBack ? open : "A_ListClose"), "最后");
+            Assert.AreEqual(isBack, isOpened, "移开了的，中间不能闪一下展开");
+        }
+#endif
+
         // 等缩放补间走完。卡顿的那一帧里协程比补间先走，多等一帧
         private static IEnumerator WaitTween()
         {

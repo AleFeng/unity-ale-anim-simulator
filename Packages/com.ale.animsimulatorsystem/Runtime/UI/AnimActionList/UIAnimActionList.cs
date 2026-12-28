@@ -259,7 +259,14 @@ namespace Ale.AnimSimulatorSystem
         /// </summary>
         private void RefreshFade()
         {
-            _isActorHiding = _animActionPlayerCurrent && _animActionPlayerCurrent.IsActorHiding;
+            bool isActorHiding = _animActionPlayerCurrent && _animActionPlayerCurrent.IsActorHiding;
+            if (_isActorHiding != isActorHiding)
+            {
+                _isActorHiding = isActorHiding;
+                // 隐藏着的不挡后面的角色，光标没动，点中的也可能换了一个
+                var manager = AnimSimulatorManager.Instance;
+                if (manager) manager.RequestHoverRefresh();
+            }
             bool isFadeIn = _isFadeInWanted && (CanFadeIn || _isFadeInForced) && !_isActorHiding;
             // 状态未变化，不重复触发
             if (_isFadeIn == isFadeIn) return;
@@ -347,6 +354,12 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
 
+        // 复位一个触发器；控制器上没有的不管，理由同 TrySetTrigger
+        private void ResetTrigger(int trigger)
+        {
+            if (System.Array.IndexOf(TriggersPresent, trigger) >= 0) animator.ResetTrigger(trigger);
+        }
+
         // 五个互斥触发器。实际存在哪些由 TriggersPresent 探测——见那里的说明。
         private static readonly int[] AnimatorTriggersAll =
         {
@@ -429,6 +442,8 @@ namespace Ale.AnimSimulatorSystem
                 // 触发失败（旧 UI 预制体没有 TriggerTipOnly）时不置位状态，退回「已淡入未展开」的旧表现
                 if (!TrySetTrigger((CanExpandList || isForceOpen) ? AnimatorTriggerListOpen : AnimatorTriggerTipOnly))
                     return;
+                // 淡入播完之前动画机不理会展开与收起，触发器都攒着。只留最后一次要的，否则淡入完两个接连生效
+                ResetTrigger(AnimatorTriggerListClose);
                 _isOpen = true;
                 // 展开态要盖过「空闲隐藏」：否则关掉「操作点」后悬停放大会被缩放归零抵消。
                 RefreshClickTipIdleScale();
@@ -441,6 +456,8 @@ namespace Ale.AnimSimulatorSystem
                 if (_isOpen)
                 {
                     TrySetTrigger(AnimatorTriggerListClose);
+                    ResetTrigger(AnimatorTriggerListOpen);
+                    ResetTrigger(AnimatorTriggerTipOnly);
                     _isOpen = false;
                     // 收回展开态，重新回到「空闲隐藏」的管辖范围
                     RefreshClickTipIdleScale();

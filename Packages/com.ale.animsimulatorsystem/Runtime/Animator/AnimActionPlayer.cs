@@ -1512,14 +1512,19 @@ namespace Ale.AnimSimulatorSystem
             if (animActionRandom == null) return false;
 
             // 播放 动画动作
-            if (!PlayAnimAction(animActionRandom, onActionComplete, onActionStart)) return false;
+            if (!PlayAnimAction(animActionRandom, onActionComplete, CountAndStart)) return false;
 
-            // 累计 该动作的 随机播放次数
-            _animActionRandomPlayCountMap.TryGetValue(animActionRandom, out int playedCount);
-            _animActionRandomPlayCountMap[animActionRandom] = playedCount + 1;
-            // 次数用完等于又锁上了一条：起播途中的那几次通知都早于记次数，这里补一次
+            // 次数用完等于又锁上了一条：起播途中不一定有通知，这里补一次
             if (IsRandomLimitReached(animActionRandom)) AnimSimulatorManager.NotifyConditionInputsChanged();
             return true;
+
+            // 播成了才会来。赶在外部的回调与事件之前累计 随机播放次数：它们可能停掉这一次、马上再抽一次
+            void CountAndStart(AnimActionPlayer player)
+            {
+                _animActionRandomPlayCountMap.TryGetValue(animActionRandom, out int playedCount);
+                _animActionRandomPlayCountMap[animActionRandom] = playedCount + 1;
+                onActionStart?.Invoke(player);
+            }
         }
 
         // 正在为新动作让位。此时旧动作的完成回调里再起播不成立，否则新旧两条会互相顶替

@@ -211,7 +211,7 @@ namespace Ale.AnimSimulatorSystem
             BackgroundSlot.Fade(true);
 
             // 光标可能本来就停在角色上，不等它移动
-            _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
+            RequestHoverRefresh();
         }
         
         /// <summary>
@@ -358,11 +358,25 @@ namespace Ale.AnimSimulatorSystem
             // 检测 3D 碰撞体
             if (Physics.Raycast(ray, out RaycastHit hit3D, Mathf.Infinity))
             {
+                // 隐藏着的角色碰撞体还在，不能挡住后面看得见的
+                if (IsHidingPlayer(hit3D.collider) && TryGetPlayerBehindHiding(ray, out RaycastHit hitBehind)) hit3D = hitBehind;
                 hitWorldPos = hit3D.point;
                 return hit3D.collider;
             }
 
             return null;
+        }
+
+        private static bool IsHidingPlayer(Collider hit)
+            => hit.TryGetComponent(out AnimActionPlayer animActionPlayer) && animActionPlayer.IsActorHiding;
+
+        // 跳过隐藏着的播放器（同一个角色常有几个部位叠着），取最近的一个。它不是播放器的不算，照样挡住更后面的
+        private static bool TryGetPlayerBehindHiding(Ray ray, out RaycastHit hitNearest)
+        {
+            hitNearest = default;
+            foreach (var hit in Physics.RaycastAll(ray, Mathf.Infinity)) // 不按远近排
+                if (!IsHidingPlayer(hit.collider) && (!hitNearest.collider || hit.distance < hitNearest.distance)) hitNearest = hit;
+            return hitNearest.collider && hitNearest.collider.TryGetComponent(out AnimActionPlayer _);
         }
         #endregion
         #endregion
@@ -850,13 +864,16 @@ namespace Ale.AnimSimulatorSystem
             }
         }
 
-        // 刚开始、或有播放器刚登记进来：等它随骨骼摆到位，再判断一次
+        /// <summary>光标没动，点中的播放器却可能变了：过两帧重新判断一次悬停。</summary>
+        internal void RequestHoverRefresh() => _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
+
+        // 刚开始、有播放器刚登记进来、或角色刚隐藏或恢复：等它随骨骼摆到位，再判断一次
         private void RefreshHoverIfPending()
         {
             if (!_isAnimSimulatorStarted || _hoverRefreshFrame == 0 || Time.frameCount < _hoverRefreshFrame) return;
             _hoverRefreshFrame = 0;
-            // 正等玩家挑动作的不判断：播放器随角色动画挪开一点，就会被当成放弃
-            if (!_animActionPlayerHover || !_animActionPlayerHover.IsSelecting) RefreshHoverInPlace(false);
+            // 播放器随角色动画挪开一点的，光标下没有别的就仍算停在它上面；正等玩家挑动作的，换都不换
+            if (!_animActionPlayerHover || !_animActionPlayerHover.IsSelecting) RefreshHoverInPlace(isKeepOnMiss: true);
         }
 
         // 光标没动，重新判断悬停
@@ -1004,8 +1021,11 @@ namespace Ale.AnimSimulatorSystem
                     {
                         // 起播的外部回调里抛了异常，动作可能已经播起来了：照样记下，否则松手时没人通知它。
                         // 不进「正在播放」列表：播的可能已经换了一条，做完不会通知这里，就摘不掉了
-                        if (_isLeftClickDown && playerClicked && playerClicked.AnimActionCurrent != null && playerClicked.AnimActionCurrent != actionPrev)
+                        if (playerClicked && playerClicked.AnimActionCurrent != null && playerClicked.AnimActionCurrent != actionPrev)
+                        {
                             _animActionPlayerReplaced = playerClicked;
+                            ReleaseIfMissed();
+                        }
                         throw;
                     }
                     
@@ -1013,9 +1033,9 @@ namespace Ale.AnimSimulatorSystem
                     bool isStillPlaying = isPlaySuccess && playerClicked && playerClicked.AnimActionCurrent != null;
                     if (isStillPlaying && isCompleted)
                     {
-                        // 停掉之后又换播了另一条。不淡出列表：那一条做完不会通知这里，淡出了就回不来。
-                        // 同一个事件里还停用过管理器、或结束又开始过的，已经算松手了，不再记
-                        if (_isLeftClickDown) _animActionPlayerReplaced = playerClicked;
+                        // 停掉之后又换播了另一条。不淡出列表：那一条做完不会通知这里，淡出了就回不来
+                        _animActionPlayerReplaced = playerClicked;
+                        ReleaseIfMissed();
                     }
                     else if (isStillPlaying)
                     {
@@ -1027,6 +1047,15 @@ namespace Ale.AnimSimulatorSystem
                         PlayOperationTip(playerClicked, playerClicked.AnimActionCurrent);
                         // 淡出 动画动作列表。「开始」的回调里又让玩家挑的，列表得留着
                         if (!playerClicked.IsSelecting) FadeAnimActionList(playerClicked, false);
+                        ReleaseIfMissed();
+                    }
+
+                    // 起播的外部事件里停用过管理器、或结束又开始过的，已经算松手了。那时这个动作还没记下来，收不到，补给它
+                    void ReleaseIfMissed()
+                    {
+                        if (_isLeftClickDown) return;
+                        _animActionPlayerReplaced = null;
+                        playerClicked.OnLeftClickUp(_cursorWorldPos);
                     }
                 }
             }
@@ -1122,7 +1151,7 @@ namespace Ale.AnimSimulatorSystem
                 AnimSimLog.Warn(this, $"动画动作播放器 名称 '{animActionPlayer.ActionPlayerName}' 重复注册，已覆盖旧的实例。");
             _animActionPlayerRegisterDic[animActionPlayer.ActionPlayerName] = animActionPlayer;
             // 光标可能早就停在它身上
-            _hoverRefreshFrame = Time.frameCount + HoverRefreshDelay;
+            RequestHoverRefresh();
 
             // 从空闲列表 获取  动画动作播放器列表UI 实例
             UIAnimActionList uiAnimActionListInstance = null;

@@ -247,9 +247,15 @@ namespace Ale.AnimSimulatorSystem.Tests
             _config.uiAnimActionListPrefab = list;
         }
 
-        private string ListState()
+        private string ListState() => ListState(_manager.GetComponentInChildren<UIAnimActionList>());
+
+        private string ListState(AnimActionPlayer player)
+            => ListState(((Dictionary<AnimActionPlayer, UIAnimActionList>)typeof(AnimSimulatorManager)
+                .GetField("_animActionPlayerToUIListDic", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_manager))[player]);
+
+        private static string ListState(UIAnimActionList list)
         {
-            var info = _manager.GetComponentInChildren<UIAnimActionList>().GetComponent<Animator>().GetCurrentAnimatorStateInfo(0);
+            var info = list.GetComponent<Animator>().GetCurrentAnimatorStateInfo(0);
             return new[] { "Hidden", "Idle", "Open", "Tip" }.First(x => info.IsName(x));
         }
 
@@ -341,6 +347,76 @@ namespace Ale.AnimSimulatorSystem.Tests
             actor.FadeIn();
             yield return Frames(5);
             Assert.AreEqual(isMovedOnto ? "Open" : "Idle", ListState());
+        }
+
+        // 前面的角色隐藏着：正后方看得见的角色收得到悬停与点击，前面有几个部位叠着也一样。
+        // 中间隔着普通碰撞体的照旧点不到。恢复后又点中前面的
+        [UnityTest]
+        public IEnumerator ActorFadedOut_VisibleOneBehind_GetsHoverAndClick([Values(1, 2)] int partCount, [Values(false, true)] bool isBlocked)
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var back = CreatePlayer(Action("back"));
+            _animator.transform.SetParent(_manager.transform); // 随管理器一起收拾
+            var front = CreatePlayer(Action("front"));
+            front.transform.position = Vector3.back * 4f;
+            if (partCount > 1) FakeActionPlayer.Create(_animator, Action("part")).transform.position = Vector3.back * 3f;
+            var actor = AddActor();
+            if (isBlocked)
+            {
+                var wall = new GameObject("Wall", typeof(BoxCollider)).transform;
+                wall.SetParent(_manager.transform);
+                wall.position = Vector3.back * 1.5f;
+            }
+            Physics.SyncTransforms();
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(front));
+            Assert.AreEqual("Idle", ListState(back));
+
+            actor.FadeOut();
+            yield return Frames(5);
+            Assert.AreEqual("Hidden", ListState(front));
+            Assert.AreEqual(isBlocked ? "Idle" : "Open", ListState(back), "光标没动");
+            PointAt(Vector3.right * 0.01f);
+            yield return Frames(5);
+            Assert.AreEqual(isBlocked ? "Idle" : "Open", ListState(back), "光标动过");
+            Click();
+            CollectionAssert.AreEqual(isBlocked ? new string[0] : new[] { "back" }, _started);
+            yield return WaitUntil(() => back.AnimActionCurrent == null);
+
+            _started.Clear();
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState(front), "恢复后");
+            Assert.AreEqual("Idle", ListState(back), "恢复后");
+            Click();
+            CollectionAssert.AreEqual(new[] { "front" }, _started);
+        }
+
+        // 部位随角色动画挪开了一点，光标没动：隐藏再恢复后列表照样展开，原地点得动
+        [UnityTest]
+        public IEnumerator ActorFadedOut_PlayerDrifted_StillHovered()
+        {
+            UseAnimatedActionList();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var player = CreatePlayer(Action("a"));
+            var actor = AddActor();
+            yield return Frames(3);
+            PointAt(Vector3.zero);
+            player.transform.position += Vector3.right * 2f;
+            actor.FadeOut();
+            yield return Frames(5);
+            actor.FadeIn();
+            yield return Frames(5);
+            Assert.AreEqual("Open", ListState());
+            Click();
+            Assert.AreEqual(1, _started.Count);
         }
 
         // 隐藏与恢复挨在同一帧、中间又来了条件通知：提示圈照样在
@@ -1106,6 +1182,66 @@ namespace Ale.AnimSimulatorSystem.Tests
 
             _manager.HandleLeftClick(true);
             Assert.AreEqual(2, _started.Count);
+        }
+
+        // 在「开始」事件里停用管理器，这时动作还没记进「正在播放」：照样当作松手。停用前换播了另一条、停用后抛异常的也一样。
+        // restart：不停用，而是结束后马上重新开始，再播一条
+        [UnityTest]
+        public IEnumerator Disable_InStartedEvent_ReleasesAndNextClickWorks(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate, EAnimActionOperationType.Press)] EAnimActionOperationType type,
+            [Values("plain", "replace", "throw", "restart")] string how)
+        {
+            UseAutoBars("exp");
+            CreateManager();
+            var action = Action("a", type);
+            action.dampingTime = 0f;
+            action.pressModeAnimPressSpeed = 5f;
+            var player = CreatePlayer(action);
+            yield return Frames(3);
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            int completed = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Select, _ => completed++);
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) =>
+            {
+                if (how == "replace" && _started.Count == 1)
+                {
+                    player.StopCurrentAnimAction();
+                    player.PlayAnimActionByType(EAnimActionSelectType.Order);
+                    return;
+                }
+                if (how == "restart")
+                {
+                    if (_started.Count > 1) return;
+                    _manager.StopAnimSimulator(false);
+                    _manager.StartAnimSimulator();
+                    player.PlayAnimActionByType(EAnimActionSelectType.Order);
+                    return;
+                }
+                _manager.enabled = false;
+                if (how == "throw") throw new InvalidOperationException("host");
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try
+            {
+                if (how == "throw") Assert.Throws<InvalidOperationException>(() => _manager.HandleLeftClick(true));
+                else _manager.HandleLeftClick(true);
+            }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(how == "restart", _manager.enabled);
+            Assert.IsNotNull(player.AnimActionCurrent);
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            Assert.AreEqual(1, completed);
+
+            _manager.enabled = true;
+            yield return null;
+            _started.Clear();
+            _manager.HandleLeftClick(false); // 没停用过的，玩家这时才真的松手
+            Click();
+            Assert.AreEqual(1, _started.Count, "点击");
+            yield return WaitUntil(() => player.AnimActionCurrent == null);
+            _manager.ModifyProgressBars("exp", 60f);
+            yield return WaitUntil(() => _started.Count == 2);
         }
 
         // 例如“衣服脱掉就离开”：没有阻尼的拖拽，在「生效」里当场停用管理器

@@ -1021,6 +1021,38 @@ namespace Ale.AnimSimulatorSystem.Tests
                 Assert.AreEqual(pair.Key != high, isFadeIn.GetValue(pair.Value), pair.Key.ActionPlayerName);
         }
 
+        // 扣进度会发出条件通知，外部在那时停掉、再随机播：这一次已经算进次数了
+        [UnityTest]
+        public IEnumerator Auto_RandomReplayedWhileConsuming_StaysWithinLimit()
+        {
+            var play = Play(EAnimActionPlayType.Auto);
+            play.animActionSelectType = EAnimActionSelectType.Random;
+            _config.actionProgressBarConfigs = new[] { ActionBar("exp", play) };
+            CreateManager();
+            var action = Action("a");
+            action.randomTypePlayLimit = 1;
+            var player = CreatePlayer(action);
+            yield return Frames(3);
+            bool isReplayed = false;
+            Action onChanged = () =>
+            {
+                if (isReplayed || player.AnimActionCurrent == null) return;
+                isReplayed = true;
+                player.StopCurrentAnimAction();
+                player.PlayAnimActionByType(EAnimActionSelectType.Random);
+                Assert.IsNull(player.AnimActionCurrent);
+            };
+            AnimSimulatorManager.OnConditionInputsChanged += onChanged;
+            try
+            {
+                _manager.ModifyProgressBars("exp", 60f);
+                yield return WaitUntil(() => isReplayed);
+            }
+            finally { AnimSimulatorManager.OnConditionInputsChanged -= onChanged; }
+            Assert.AreEqual(1, _started.Count);
+            Assert.AreEqual(10f, Value("exp"));
+        }
+
         // 角色隐藏期间几条都等着：恢复后按消耗从大到小，各播一次
         [UnityTest]
         public IEnumerator Auto_SeveralWaitWhileHidden_PlayInOrderOfCost([Values(false, true)] bool isSamePlayer)

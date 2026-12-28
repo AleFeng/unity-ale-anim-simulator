@@ -1180,6 +1180,47 @@ namespace Ale.AnimSimulatorSystem.Tests
             }
         }
 
+        // 在「开始」事件里停掉随机动作、马上再随机播：总次数不超过上限
+        [Test]
+        public void Random_ReplayedInStarted_StaysWithinLimit([Values(1, 2)] int limit)
+        {
+            _animator = FakeAnimator.Create();
+            var action = Action("a");
+            action.randomTypePlayLimit = limit;
+            var player = FakeActionPlayer.Create(_animator, action);
+            int started = 0;
+            Action<AnimActionPlayer, AnimAction> onStarted = (p, _) =>
+            {
+                if (++started > 5) return;
+                p.StopCurrentAnimAction();
+                p.PlayAnimActionByType(EAnimActionSelectType.Random);
+            };
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { player.PlayAnimActionByType(EAnimActionSelectType.Random); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            Assert.AreEqual(limit, started);
+        }
+
+        // 动画播不出来的不占次数
+        [Test]
+        public void Random_BackendFails_NotCounted()
+        {
+            _animator = FakeAnimator.Create();
+            var action = Action("a");
+            action.randomTypePlayLimit = 1;
+            var player = FakeActionPlayer.Create(_animator, action);
+            _animator.FailPlay = true;
+            player.PlayAnimActionByType(EAnimActionSelectType.Random);
+            Assert.IsNull(player.AnimActionCurrent);
+
+            _animator.FailPlay = false;
+            player.PlayAnimActionByType(EAnimActionSelectType.Random);
+            Assert.IsNotNull(player.AnimActionCurrent);
+            player.StopCurrentAnimAction();
+            player.PlayAnimActionByType(EAnimActionSelectType.Random);
+            Assert.IsNull(player.AnimActionCurrent, "用完了");
+        }
+
         // 在「开始」事件里取消点击动作：它不生效，也不能让换播的那条提前生效
         [Test]
         public void Click_CancelledInStarted_NoEffect([Values(false, true)] bool isReplace)
