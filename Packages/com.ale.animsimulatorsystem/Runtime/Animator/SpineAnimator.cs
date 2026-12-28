@@ -113,6 +113,8 @@ namespace Ale.AnimSimulatorSystem
             // 设置动画
             var trackEntryPlay = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, animData.isLoop);
             if (trackEntryPlay == null) return false;
+            // 起播会同步触发 Start 事件。那里清空或换掉的，这条 TrackEntry 已被 Spine 回收，不能再碰
+            if (skeletonAnimation.AnimationState.GetCurrent(trackIndex) != trackEntryPlay) return true;
 
             // 设置 轨道混合权重
             ApplyBlendWeight(trackEntryPlay, animData.BlendWeight);
@@ -184,6 +186,8 @@ namespace Ale.AnimSimulatorSystem
                 if (anim != null)
                 {
                     var trackEntryResume = skeletonAnimation.AnimationState.SetAnimation(trackIndex, anim, !resumeAnimData.isProgressDriven);
+                    // 理由同 PlayAnimOnRenderer
+                    if (skeletonAnimation.AnimationState.GetCurrent(trackIndex) != trackEntryResume) return;
                     // 恢复出来的是一条新的 TrackEntry，权重、方向与速度都不会自己继承，须按被恢复那条的配置重设
                     ApplyBlendWeight(trackEntryResume, resumeAnimData.BlendWeight);
                     ApplyDirectionAndSpeed(trackEntryResume, resumeAnimData.isReverse, Mathf.Abs(resumeAnimData.speed));

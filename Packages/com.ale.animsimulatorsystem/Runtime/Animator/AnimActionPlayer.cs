@@ -709,13 +709,14 @@ namespace Ale.AnimSimulatorSystem
         private bool PlayAnimNormalMode()
         {
             // 播放动画
+            var animData = _animDataCurrent;
             bool isPlayed = animator.PlayAnim
             (
-                _animDataCurrent,
+                animData,
                 _ =>
                 {
-                    // 已经停止播放、或正在延迟停止中，忽略本次回调
-                    if (_delayStopAnimActionCor == null && _animActionCurrent != null)
+                    // 已经停止播放、换了别的动作、或正在延迟停止中，忽略本次回调
+                    if (_delayStopAnimActionCor == null && _animDataCurrent == animData)
                     {
                         // 停止 当前选中的 动画动作
                         StopAnimActionCheckDelayTime();
@@ -723,9 +724,13 @@ namespace Ale.AnimSimulatorSystem
                 }
             );
             if (!isPlayed) return false;
+            if (IsEndedWhilePlaying(animData, animData)) return true;
             // 联动动画同时起播。不挂完成回调：动作何时结束只由主动画决定。
-            foreach (var linkedData in _linkedAnimDatasCurrent)
+            foreach (var linkedData in _linkedAnimDatasCurrent.ToArray())
+            {
                 animator.PlayAnim(linkedData);
+                if (IsEndedWhilePlaying(animData, linkedData)) return true;
+            }
 
             // 如果是 循环模式，启动 协程 在动画完成后调用 动作完成事件回调
             if (_animActionCurrent.isLoop)
@@ -739,6 +744,16 @@ namespace Ale.AnimSimulatorSystem
             return true;
         }
         
+        /// <summary>
+        /// 动作是否在刚才那条动画起播触发的后端事件里就结束或换掉了。那时动画还没登记，停不到，在这里补停。
+        /// </summary>
+        private bool IsEndedWhilePlaying(AnimData animDataMain, AnimData animDataPlayed)
+        {
+            if (_animDataCurrent == animDataMain) return false;
+            if (animator) animator.StopAnim(animDataPlayed);
+            return true;
+        }
+
         /// <summary>
         /// 协程 播放动画-普通模式（循环）延迟后调用 动作完成事件回调。
         /// 循环动画 会持续播放，不会自动调用 动作完成事件回调。因此，等待延迟时间后，直接调用 动作完成事件回调。
@@ -1146,15 +1161,20 @@ namespace Ale.AnimSimulatorSystem
             _animDataCurrent.isProgressDriven = true;
             // 反向的从结尾起。目标值一并复位，免得留着上一个动作的
             _animProgressDampingCurrent = _animProgressDampingTarget = _animDataCurrent.isReverse ? 1f : 0f;
+            _animDataCurrent.progressCovered = _animProgressDampingCurrent; // 一起播就被盖住的，恢复时从这里接着
             // 播放动画
-            if (!animator.PlayAnim(_animDataCurrent)) return false;
+            var animData = _animDataCurrent;
+            if (!animator.PlayAnim(animData)) return false;
+            if (IsEndedWhilePlaying(animData, animData)) return true;
             // 联动动画同样交给玩家驱动进度
-            foreach (var linkedData in _linkedAnimDatasCurrent)
+            foreach (var linkedData in _linkedAnimDatasCurrent.ToArray())
             {
                 linkedData.isLoop = false;
                 linkedData.speed = 0f;
                 linkedData.isProgressDriven = true;
+                linkedData.progressCovered = _animProgressDampingCurrent;
                 animator.PlayAnim(linkedData);
+                if (IsEndedWhilePlaying(animData, linkedData)) return true;
             }
             return true;
         }
@@ -1680,7 +1700,7 @@ namespace Ale.AnimSimulatorSystem
                     // 设置动画-按压模式。等待光标按压 控制 动画播放进度
                     isPlayed = SetAnimPressMode();
                     // 立刻播放 按压动画。动画进度会逐渐上升到100%。
-                    if (isPlayed) PlayAnimPressMode();
+                    if (isPlayed && _animActionCurrent == animAction) PlayAnimPressMode();
                     break;
             }
 
@@ -1694,8 +1714,8 @@ namespace Ale.AnimSimulatorSystem
             }
 
             // 拖拽、旋转：轨道现在不归它的话，等拿到了补一次位置
-            if (_animActionCurrent.actionOperationType == EAnimActionOperationType.Drag ||
-                _animActionCurrent.actionOperationType == EAnimActionOperationType.Rotate)
+            if (_animActionCurrent == animAction && (animAction.actionOperationType == EAnimActionOperationType.Drag ||
+                                                     animAction.actionOperationType == EAnimActionOperationType.Rotate))
                 _dragCatchUpCor = StartCoroutine(CorDragCatchUp());
 
             // 等玩家挑动作到此为止：挑的就是这一条，或者播了别的。赶在回调之前，回调里可能又打开一次

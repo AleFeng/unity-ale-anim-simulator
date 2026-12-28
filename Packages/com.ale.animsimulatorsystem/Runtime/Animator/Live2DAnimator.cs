@@ -437,12 +437,22 @@ namespace Ale.AnimSimulatorSystem
                 // 0 层是基准层设不了权重，走这条只为触发既有的一次性告警
                 ApplyBlendWeight(layerIndex, animData.BlendWeight);
 
-            // PriorityForce：本系统自己管轨道与覆盖关系，不希望被 Cubism 的优先级二次拦截
-            live2DMotionController.PlayAnimation(clip, layerIndex,
-                CubismMotionPriority.PriorityForce, animData.isLoop, speed);
-            ApplyGraphRate();
-            _trackPlayState[trackIndex] = stateNew;
+            PlayNative(trackIndex, stateNew, animData.isLoop, speed);
             return true;
+        }
+
+        // 走 Cubism 原生通道起播，并记下这条轨道在播什么
+        private void PlayNative(int trackIndex, FTrackPlayState state, bool isLoop, float speed)
+        {
+            // 先记下再起播：起播会同步触发开始事件，在那里清空的才清得到它
+            _trackPlayState[trackIndex] = state;
+            // PriorityForce：本系统自己管轨道与覆盖关系，不希望被 Cubism 的优先级二次拦截
+            live2DMotionController.PlayAnimation(state.clip, state.layerIndex, CubismMotionPriority.PriorityForce, isLoop, speed);
+            ApplyGraphRate();
+            // 事件里已经清掉的：Cubism 等事件返回才把动作加进播放列表，不清掉的话它一直算在播。层权重还在淡出的，淡完自己会停
+            if (!_trackPlayState.ContainsKey(trackIndex) && !_layerWeightTween.ContainsKey(state.layerIndex) &&
+                !TryFindTrackOnLayer(state.layerIndex, trackIndex, out _))
+                live2DMotionController.GetFadeStates()[state.layerIndex].GetPlayingMotions()?.Clear();
         }
 
         /// <summary>
@@ -631,16 +641,13 @@ namespace Ale.AnimSimulatorSystem
                     // （scrub 来源例外——它已停、层是空的，此时叠播就是普通起播。）
                     // 层权重是层上的持久设置，被恢复那条的权重未必与刚停掉那条相同：补间对齐，同值零开销。
                     TweenLayerWeight(state.layerIndex, resumeAnimData.BlendWeight, live2DLayerFadeDuration);
-                    live2DMotionController.PlayAnimation(clip, state.layerIndex,
-                        CubismMotionPriority.PriorityForce, true, Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)));
-                    ApplyGraphRate();
-                    _trackPlayState[trackIndex] = new FTrackPlayState
+                    PlayNative(trackIndex, new FTrackPlayState
                     {
                         layerIndex = state.layerIndex, clip = clip,
                         isScrub = false, progress = 0f,
                         // 逐帧重采样要用的渲染器随状态传承——此前这里漏带它，恢复后的采样切换会拿不到渲染器
                         renderController = state.renderController,
-                    };
+                    }, true, Mathf.Max(0.001f, Mathf.Abs(resumeAnimData.speed)));
                     return;
                 }
                 // clip 查不到 / 控制器缺失：落到下面的无恢复兜底，至少把当前这条淡干净

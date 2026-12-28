@@ -30,7 +30,7 @@ namespace Ale.AnimSimulatorSystem
 
         [Header("动画基础设置")]
         [FormerlySerializedAs("spineAnimSwitchSpineDuration")]
-        [Tooltip("切换动画模型的淡入淡出时间（秒）")]
+        [Tooltip("模型出现、消失与切换时的淡入淡出时间（秒）")]
         [SerializeField] protected float animFadeDuration = 0.2f;
         [Tooltip("初始化时显示：在初始化时，就会显示动画的渲染。")]
         [SerializeField] protected bool isDisplayOnInit;
@@ -438,14 +438,16 @@ namespace Ale.AnimSimulatorSystem
             // 等着显示的，动画也等淡入时再播：此刻物体多半没激活
             if (stateData.animDatas == null || _waitingRenderers.Contains(rendererComp)) return;
             // 播放 动画数据
-            PlayAnimDatas(rendererComp, stateData.animDatas);
+            PlayAnimDatas(rendererComp, state, stateData.animDatas);
         }
 
         /// <summary>播放 状态数据中配置的一组动画。</summary>
-        private void PlayAnimDatas(Component rendererParam, AnimData[] animDatas)
+        private void PlayAnimDatas(Component rendererParam, string state, AnimData[] animDatas)
         {
             foreach (var animData in animDatas)
             {
+                // 上一条起播触发的后端事件里已经移除了本状态：剩下的不播，播了没人停得掉
+                if (!_listStateCurrent.Contains(state)) return;
                 if (animData == null) continue;
 
                 // 计算轨道索引: 主轨道 + 子轨道
@@ -954,13 +956,25 @@ namespace Ale.AnimSimulatorSystem
                 if (animDataCovered.isProgressDriven) animDataCovered.progressCovered = GetAnimProgress(trackIndex);
             }
 
-            // 交给后端播放
+            // 交给后端播放。起播会同步触发后端自己的事件，那里可能清空、把这条轨道换给别的状态、又插播别的
+            int clearCount = _clearCount;
+            int index = animDataListPlaying.Count;
+            if (index == 0) _trackToRenderer[trackIndex] = rendererParam; // 先记归属，在那里清空才清得到它
             if (!PlayAnimOnRenderer(rendererParam, animData, trackIndex)) return false;
+            if (clearCount != _clearCount) return true;
 
-            // 记录 新动画 与 轨道归属、并推进播放令牌
-            animDataListPlaying.Add(animData);
-            _trackToRenderer[trackIndex] = rendererParam;
-            _trackToPlayToken[trackIndex] = ++_playTokenNext;
+            // 记录 新动画 与 轨道归属、并推进播放令牌。轨道已经换给别的状态的不记，免得盖掉人家的
+            if (_trackToAnimDataListPlayingMap.TryGetValue(trackIndex, out var listNow) && listNow == animDataListPlaying)
+            {
+                // 插播的排在它上面，播完接着恢复它
+                bool isCovered = animDataListPlaying.Count > index;
+                animDataListPlaying.Insert(Mathf.Min(index, animDataListPlaying.Count), animData);
+                if (!isCovered)
+                {
+                    _trackToRenderer[trackIndex] = rendererParam;
+                    _trackToPlayToken[trackIndex] = ++_playTokenNext;
+                }
+            }
 
             // 非循环播放时，注册 动画完成的回调
             if (animData.isLoop == false)
@@ -1216,7 +1230,7 @@ namespace Ale.AnimSimulatorSystem
                 foreach (var state in _listStateCurrent.ToArray())
                     if (_listStateCurrent.Contains(state) && _dicStateData.TryGetValue(state, out var stateData) && stateData.animDatas != null
                         && ResolveStateRenderer(stateData) == rendererParam)
-                        PlayAnimDatas(rendererParam, stateData.animDatas);
+                        PlayAnimDatas(rendererParam, state, stateData.animDatas);
 
             // 其他等着的也一起出现，否则再没有谁会放它们出来
             if (isHidingEnd)

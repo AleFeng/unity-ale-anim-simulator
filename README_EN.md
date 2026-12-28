@@ -150,7 +150,7 @@ https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.a
 This installs the latest commit of `main`. **To pin a version, add `#<tag>` at the very end of the whole URL** (it must come after `?path=`):
 
 ```
-https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.17.1
+https://github.com/AleFeng/unity-ale-anim-simulator.git?path=/Packages/com.ale.animsimulatorsystem#2.18.0
 ```
 
 For the available tags see [Releases](https://github.com/AleFeng/unity-ale-anim-simulator/releases).

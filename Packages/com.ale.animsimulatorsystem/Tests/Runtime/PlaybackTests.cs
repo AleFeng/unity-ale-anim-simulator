@@ -1301,6 +1301,273 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.AreEqual(playsEnd, plays, "移除照常停下");
         }
 
+        // 在自己的起播事件里切到同一条轨道、不同模型的状态：旧模型淡出清动画时，不能把新状态的播放记录也清掉
+        [UnityTest]
+        public IEnumerator SwitchedInOwnPlayEvent_ToOtherModelOnSameTrack_NewStateResumes([Values(false, true)] bool isInterval)
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "ride", renderer = FakeAnimator.NewRenderer("part"), animDatas = new[]
+                    { new AnimData("ride", 10, isLoop: true, loopIntervalTimeRange: isInterval ? new Vector2(0.05f, 0.05f) : Vector2.zero) } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { Loop("run") } });
+            yield return null; // 等 Start 跑完
+            _animator.OnPlay = animName => { if (animName == "ride") _animator.SwitchAnimStateArray(new[] { "run" }); };
+            _animator.AddAnimState("ride");
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.Contains(_animator.Calls, "Clear:part");
+
+            _animator.PlayAnim(new AnimData("act", 10));
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual("Resume:body:10:run", _animator.Calls.Last());
+        }
+
+        // 不循环的点击动作，在它自己（或联动动画）起播触发的后端事件里清空、停掉：当场结束，不报错，也不会到时间去停掉下一条动作
+        [UnityTest]
+        public IEnumerator ClickAction_EndedInOwnPlayEvent_LeavesNextAlone([Values(false, true)] bool isClear, [Values("act", "linked", "linked2")] string at)
+        {
+            _animator = FakeAnimator.Create();
+            _animator.Duration = 0.5f;
+            yield return null; // 等 Start 跑完
+            var player = FakeActionPlayer.Create(_animator, new AnimAction
+            {
+                animName = "act",
+                linkedAnims = new[]
+                {
+                    new AnimAction.LinkedAnim { animName = "linked", animTrack = EAnimTrack.Body, animTrackSub = 1 },
+                    new AnimAction.LinkedAnim { animName = "linked2", animTrack = EAnimTrack.Body, animTrackSub = 2 },
+                },
+            });
+            _animator.OnPlay = animName =>
+            {
+                if (animName != at) return;
+                if (isClear) _animator.ClearAllAnim();
+                else player.StopCurrentAnimAction();
+            };
+            int completes = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => completes++);
+            Assert.AreEqual(1, completes);
+            Assert.IsNull(player.AnimActionCurrent);
+            for (int track = 11; track <= 12; track++) Assert.AreEqual(0, _animator.GetAnimPlayToken(track), "联动的也停了");
+            Assert.AreEqual(0, _animator.GetAnimPlayToken(player.AnimTrackDefault));
+
+            var drag = new AnimAction { animName = "drag", actionOperationType = EAnimActionOperationType.Drag };
+            player.SetSelectedAnimAction(drag);
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            yield return new WaitForSeconds(1.2f);
+            Assert.AreSame(drag, player.AnimActionCurrent, "还按着，不该被上一条的计时停掉");
+            Assert.AreEqual(1, completes);
+        }
+
+        // 按压动作在它自己起播触发的后端事件里停掉：不报错，之后照常能播
+        [UnityTest]
+        public IEnumerator PressAction_StoppedInOwnPlayEvent_Ends()
+        {
+            _animator = FakeAnimator.Create();
+            yield return null; // 等 Start 跑完
+            var player = FakeActionPlayer.Create(_animator);
+            _animator.OnPlay = _ => player.StopCurrentAnimAction();
+            int completes = 0;
+            player.SetSelectedAnimAction(new AnimAction { animName = "press", actionOperationType = EAnimActionOperationType.Press });
+            player.OnLeftClickDown(Vector3.zero, _ => completes++);
+            yield return ProgressBarTests.Frames(3);
+            Assert.AreEqual(1, completes);
+            Assert.IsNull(player.AnimActionCurrent);
+
+            _animator.OnPlay = null;
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            Assert.IsNotNull(player.AnimActionCurrent);
+        }
+
+        // 循环动画在它自己起播触发的后端事件里，同一条轨道又插播一条：插播的播完，循环的接着来
+        [UnityTest]
+        public IEnumerator PlayedOverInOwnPlayEvent_ResumesAfterwards()
+        {
+            _animator = FakeAnimator.Create();
+            yield return null; // 等 Start 跑完
+            _animator.OnPlay = animName => { if (animName == "idle") _animator.PlayAnim(new AnimData("greet", 10)); };
+            _animator.PlayAnim(Loop("idle"));
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual("Resume:body:10:idle", _animator.Calls.Last());
+        }
+
+        // 倒放的拖拽在它自己起播触发的后端事件里，同一条轨道又插播一条：播完恢复时停在结尾，不跳到开头
+        [UnityTest]
+        public IEnumerator ReverseDrag_PlayedOverInOwnPlayEvent_ResumesAtEnd()
+        {
+            _animator = FakeAnimator.Create();
+            yield return null; // 等 Start 跑完
+            var player = FakeActionPlayer.Create(_animator);
+            int track = player.AnimTrackDefault;
+            _animator.OnPlay = animName => { if (animName == "drag") _animator.PlayAnim(new AnimData("greet", track)); };
+            player.SetSelectedAnimAction(new AnimAction { animName = "drag", actionOperationType = EAnimActionOperationType.Drag, isReverse = true });
+            Assert.IsTrue(player.OnLeftClickDown(Vector3.zero));
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual($"Resume:body:{track}:drag", _animator.Calls.Last());
+            Assert.AreEqual(1f, _animator.GetAnimProgress(track));
+        }
+
+        // 指定渲染器播的，在它自己起播触发的后端事件里清空：也要清到它
+        [Test]
+        public void PlayOnOtherRenderer_ClearedInOwnPlayEvent_IsCleared()
+        {
+            _animator = FakeAnimator.Create();
+            var extra = FakeAnimator.NewRenderer("extra");
+            extra.transform.SetParent(_animator.transform);
+            _animator.OnPlay = _ => _animator.ClearAllAnim();
+            _animator.PlayAnim(extra, Loop("spin"));
+            CollectionAssert.Contains(_animator.Calls, "Clear:extra");
+        }
+
+#if UNITY_EDITOR
+        /// <summary>接到真的后端的开始事件上。测试程序集不引用 Spine 与 Cubism，用反射接。</summary>
+        private sealed class StartHook
+        {
+            public Action Call;
+            private readonly Component _backend;
+
+            public StartHook(GameObject actor)
+            {
+                foreach (var component in actor.GetComponentsInChildren<Component>(true))
+                {
+                    var type = component.GetType();
+                    if (type.Name == "SkeletonAnimation")
+                    {
+                        _backend = component;
+                        var start = SpineState.GetType().GetEvent("Start");
+                        start.AddEventHandler(SpineState, Delegate.CreateDelegate(start.EventHandlerType, this,
+                            GetType().GetMethod(nameof(OnSpineStart), BindingFlags.Instance | BindingFlags.NonPublic)));
+                    }
+                    else if (type.Name == "CubismMotionController")
+                    {
+                        _backend = component;
+                        type.GetField("AnimationBeginHandler").SetValue(component, (Action<int>)OnCubismBegin);
+                    }
+                }
+            }
+
+            private object SpineState => _backend.GetType().GetProperty("AnimationState").GetValue(_backend);
+            private void OnSpineStart(object entry) => Raise();
+            private void OnCubismBegin(int id) => Raise();
+
+            private void Raise()
+            {
+                var call = Call;
+                Call = null; // 只来一次
+                call?.Invoke();
+            }
+
+            /// <summary>各轨道上在播的动画名。Cubism 只查得到有几层在播。</summary>
+            public string Playing
+            {
+                get
+                {
+                    var type = _backend.GetType();
+                    if (type.Name == "SkeletonAnimation") return SpineState.ToString();
+                    int count = 0;
+                    for (int i = 0; i < (int)type.GetField("LayerCount").GetValue(_backend); i++)
+                        if ((bool)type.GetMethod("IsPlayingAnimation").Invoke(_backend, new object[] { i })) count++;
+                    return $"{count} 层";
+                }
+            }
+        }
+
+        // 真的后端（演示的 Spine 与 Live2D 角色）：动画自己的开始事件里清空、移除同轨道的状态、又播别的，都不报错，也不留下停不掉的
+        [UnityTest]
+        public IEnumerator RealBackend_ChangedInOwnStartEvent(
+            [Values("Actor_Test_1", "Koharu")] string actorName, [Values("clear", "remove", "playOther")] string how)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Demo/Assets/Actors/{actorName}/{actorName}.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            bool isSpine = actorName == "Actor_Test_1";
+            string once = isSpine ? "aware" : "face01", other = isSpine ? "dance" : "face02";
+            var actor = Object.Instantiate(prefab);
+            try
+            {
+                var animator = actor.GetComponentInChildren<AnimatorBase>(true);
+                yield return new WaitForSeconds(0.5f);
+                var hook = new StartHook(actor);
+                int raised = 0, completes = 0;
+                hook.Call = () =>
+                {
+                    raised++;
+                    if (how == "clear") animator.ClearAllAnim();
+                    else if (how == "remove") animator.RemoveAnimState("idle");
+                    else animator.PlayAnim(new AnimData(other, 10, isLoop: true));
+                };
+                Assert.IsTrue(animator.PlayAnim(new AnimData(once, 10), _ => completes++));
+                Assert.AreEqual(1, raised);
+                yield return new WaitForSeconds(0.5f);
+                if (isSpine)
+                {
+                    StringAssert.DoesNotContain(once, hook.Playing);
+                    StringAssert.DoesNotContain("idle", hook.Playing);
+                    if (how == "playOther") StringAssert.Contains(other, hook.Playing);
+                }
+                else Assert.AreEqual(how == "playOther" ? "1 层" : "0 层", hook.Playing);
+
+                for (float t = 0f; t < 10f && completes == 0 && how != "clear"; t += Time.deltaTime) yield return null;
+                Assert.AreEqual(how == "clear" ? 0 : 1, completes);
+
+                // 播完恢复下面那条时也一样
+                animator.ClearAllAnim();
+                animator.PlayAnim(new AnimData(other, 10, isLoop: true));
+                yield return null;
+                var cover = new AnimData(once, 10, isLoop: true);
+                animator.PlayAnim(cover);
+                yield return null;
+                hook.Call = () => { raised++; animator.ClearAllAnim(); };
+                animator.StopAnim(cover);
+                Assert.AreEqual(2, raised);
+                yield return new WaitForSeconds(0.5f);
+                if (isSpine) StringAssert.DoesNotContain(other, hook.Playing);
+                else Assert.AreEqual("0 层", hook.Playing);
+            }
+            finally { Object.DestroyImmediate(actor); }
+        }
+#endif
+
+        // 不循环的点击动作，在它自己起播触发的后端事件里移除了同一条轨道上的状态：照常到时间结束
+        [UnityTest]
+        public IEnumerator ClickAction_StateOnItsTrackRemovedInOwnPlayEvent_StillCompletes()
+        {
+            _animator = FakeAnimator.Create();
+            var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "act" });
+            int track = player.AnimTrackDefault;
+            Object.DestroyImmediate(_animator.gameObject);
+
+            _animator = FakeAnimator.Create(new FAnimStateData { stateName = "idle", animDatas = new[] { new AnimData("idle", track, isLoop: true) } });
+            player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "act" });
+            yield return null; // 等 Start 跑完
+            _animator.AddAnimState("idle");
+            _animator.OnPlay = animName => { if (animName == "act") _animator.RemoveAnimState("idle"); };
+            int completes = 0;
+            player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => completes++);
+            Assert.IsNotNull(player.AnimActionCurrent);
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(1, completes);
+            Assert.IsNull(player.AnimActionCurrent);
+        }
+
+        // 状态配了几条动画，在第一条的起播事件里就移除、清空、切走：后面几条不播
+        [UnityTest]
+        public IEnumerator StateRemovedInItsFirstOwnPlayEvent_RestNotPlayed([Values("clear", "remove", "switch")] string how, [Values(false, true)] bool isInterval)
+        {
+            var interval = isInterval ? new Vector2(0.05f, 0.05f) : Vector2.zero;
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { Loop("idle"), new AnimData("blink", 40, isLoop: true, loopIntervalTimeRange: interval) } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { new AnimData("run", 20, isLoop: true) } });
+            yield return null; // 等 Start 跑完
+            _animator.OnPlay = animName =>
+            {
+                if (animName != "idle") return;
+                if (how == "clear") _animator.ClearAllAnim();
+                else if (how == "remove") _animator.RemoveAnimState("idle");
+                else _animator.SwitchAnimStateArray(new[] { "run" });
+            };
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.3f);
+            CollectionAssert.DoesNotContain(_animator.Calls, "Play:body:40:blink");
+        }
+
         // 间隔短于一帧：「播完」与「下一轮」同一帧到期，也要接着播，不能空过一轮
         [UnityTest]
         public IEnumerator IntervalLoop_ShorterThanFrame_NoRoundSkipped()
@@ -1553,6 +1820,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             _animator = FakeAnimator.Create();
             var player = FakeActionPlayer.Create(_animator, new AnimAction { animName = "wave" });
             int completed = 0;
+            yield return new WaitForSeconds(0.1f); // 单独跑时排在最前，躲开刚加载完卡顿的那一帧
             _animator.Log.Clear();
 
             player.PlayAnimActionByType(EAnimActionSelectType.Order, _ => completed++);

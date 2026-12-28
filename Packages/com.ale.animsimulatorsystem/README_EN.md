@@ -298,8 +298,8 @@ Spine's Skin is a first-class citizen of the skeleton data, so **the skin name i
 
 ### 5. Other
 
-- **Anim Fade Duration**: the fade duration when switching models (seconds). The system tweens the overall alpha of the skeleton, `Skeleton.A`.
-- **Is Display On Init**: show on initialization. Off by default —— the actor starts transparent and inactive, and fades in once a state takes effect.
+- **Anim Fade Duration**: the fade duration when models appear, disappear or are switched (seconds). All three backends have it; 0 means no fade. On Spine, the overall alpha of the skeleton, `Skeleton.A`, is tweened.
+- **Is Display On Init**: show on initialization. Off by default —— the actor starts transparent and inactive, and fades in once a state takes effect. When on, the default model is fully visible from the start with no fade-in, and still fades out on exit; its initial pose shows for one frame before initialization finishes.
 - **Progress control (drag / rotate / press) is natively supported on Spine**: `TrackEntry.TrackTime` is read and written directly, without the separate sampling path that Live2D needs.
 - **Reverse playback uses Spine's official `TrackEntry.Reverse`**; when looping, each pass goes from the end back to the start. **Spine animation events in that animation do not fire** during reverse playback, as Spine specifies.
 
