@@ -271,8 +271,14 @@ namespace Ale.AnimSimulatorSystem
             // 状态未变化，不重复触发
             if (_isFadeIn == isFadeIn) return;
 
-            // 触发对应的触发器，并复位其余三个——四个触发器互斥，留着旧的会让状态机跳错
-            SetTriggerExclusive(isFadeIn ? AnimatorTriggerFadeIn : AnimatorTriggerFadeOut);
+            // 触发对应的触发器，并复位其余的——它们互斥，留着旧的会让状态机跳错。
+            // 上一次反方向的动画机还没响应的，当它没发过：展开着的只要收起，那里没有通往淡入的过渡；还没淡入的不用淡出
+            if (IsTriggerPending(isFadeIn ? AnimatorTriggerFadeOut : AnimatorTriggerFadeIn))
+            {
+                foreach (var trigger in TriggersPresent) animator.ResetTrigger(trigger);
+                if (isFadeIn) TrySetTrigger(AnimatorTriggerListClose);
+            }
+            else SetTriggerExclusive(isFadeIn ? AnimatorTriggerFadeIn : AnimatorTriggerFadeOut);
             _isFadeIn = isFadeIn;
             // 重置 打开状态
             _isOpen = false;
@@ -351,8 +357,14 @@ namespace Ale.AnimSimulatorSystem
             }
 
             animator.SetTrigger(trigger);
+            // 淡入已经发出去了，不用再补：多发的那次没有人响应，会一直攒着，让之后的淡出误以为还没淡入
+            if (trigger == AnimatorTriggerFadeIn) _isTriggerLost = false;
             return true;
         }
+
+        // 触发器发出去了，动画机还没响应
+        private bool IsTriggerPending(int trigger)
+            => animator && System.Array.IndexOf(TriggersPresent, trigger) >= 0 && animator.GetBool(trigger);
 
         // 复位一个触发器；控制器上没有的不管，理由同 TrySetTrigger
         private void ResetTrigger(int trigger)

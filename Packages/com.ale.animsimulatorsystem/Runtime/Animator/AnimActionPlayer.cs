@@ -1360,6 +1360,10 @@ namespace Ale.AnimSimulatorSystem
         /// <c>true</c>——故调用方在「起播成功」分支里读到的必定是本次这一条。</para>
         /// </summary>
         public AnimAction AnimActionCurrent => _animActionCurrent;
+
+        /// <summary>起播过几次。同一条动作重新起播，只看 <see cref="AnimActionCurrent"/> 分不出来。</summary>
+        internal int PlayCount { get; private set; }
+
         // 当前动作加进度时用的来历。每次播放新建一份：停掉或换掉之后，先取出来的那份仍指着原来那次
         private ProgressSource _progressSource;
 
@@ -1619,6 +1623,7 @@ namespace Ale.AnimSimulatorSystem
             _dragPressWorldPos = null;
             // 记录 当前正在播放的 动画动作
             _animActionCurrent = animAction; 
+            PlayCount++;
             _progressSource = progressSource;
             // 记录 当前正在播放的 动画数据
             _animDataCurrent = new AnimData

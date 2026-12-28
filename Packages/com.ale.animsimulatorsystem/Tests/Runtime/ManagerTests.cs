@@ -259,6 +259,89 @@ namespace Ale.AnimSimulatorSystem.Tests
             return new[] { "Hidden", "Idle", "Open", "Tip" }.First(x => info.IsName(x));
         }
 
+        // 同一帧里停用列表展开着的播放器、又启用另一个（或它自己），没有空闲列表时接手的是刚收回来的那个：
+        // 没人悬停的收着，提示圈回到平时的大小；光标停在上面的照常展开。用演示的预制体测
+        [UnityTest]
+        public IEnumerator ActionList_SwappedInSameFrame_OpenOnlyWhenHovered(
+            [Values(false, true)] bool isSelf, [Values(false, true)] bool isRandom, [Values(false, true)] bool isHovered)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Demo/Assets/UI/AnimActionList/UIAnimActionList.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            _config.uiAnimActionListPrefab = prefab.GetComponent<UIAnimActionList>();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            _manager.StartAnimSimulator();
+            var first = CreatePlayer(Action("a"), Action("a2"));
+            // 另一个从没启用过，没登记过列表
+            var actorNext = FakeAnimator.Create();
+            actorNext.transform.SetParent(_animator.transform);
+            actorNext.gameObject.SetActive(false);
+            var next = isSelf ? first : FakeActionPlayer.Create(actorNext, Action("b"), Action("b2"));
+            if (!isSelf && !isHovered) next.transform.position = Vector3.right * 4f;
+            if (isRandom)
+                foreach (var player in new[] { first, next }) FakeActionPlayer.Set(player, "animActionPlayerType", EAnimActionPlayerType.Random);
+            string open = isRandom ? "A_TipOnly" : "A_ListOpen";
+            yield return new WaitForSeconds(0.8f);
+            var list = _manager.GetComponentInChildren<UIAnimActionList>();
+            var animator = (Animator)typeof(UIAnimActionList).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+            var circle = animator.transform.Find("CircleClickTip");
+            PointAt(Vector3.zero);
+            yield return new WaitForSeconds(0.6f);
+            Assert.IsTrue(IsIn(open), "换之前展开着");
+            Assert.AreEqual(1.55f, circle.localScale.x, 0.01f);
+
+            first.gameObject.SetActive(false);
+            if (isSelf) first.gameObject.SetActive(true);
+            else actorNext.gameObject.SetActive(true);
+            if (isSelf && !isHovered) PointAt(Vector3.left * 4f);
+            yield return new WaitForSeconds(1.2f);
+            Assert.AreEqual(1, _manager.GetComponentsInChildren<UIAnimActionList>(true).Length, "用的是同一个列表");
+            AssertState(isHovered, "换过之后");
+
+            PointAt(next.transform.position);
+            yield return new WaitForSeconds(0.6f);
+            AssertState(true, "悬停");
+            PointAt(Vector3.up * 4f);
+            yield return new WaitForSeconds(0.6f);
+            AssertState(false, "移开");
+
+            bool IsIn(string state) => animator.GetCurrentAnimatorStateInfo(0).IsName(state);
+            void AssertState(bool isOpen, string when)
+            {
+                Assert.IsTrue(IsIn(isOpen ? open : "A_ListClose"), when);
+                Assert.AreEqual(isOpen ? 1.55f : 1f, circle.localScale.x, 0.01f, when);
+            }
+        }
+
+        // 画布从没激活过时登记又注销过，留下的列表在画布刚显示的那一帧交给另一个播放器：之后照常淡出、淡入
+        [UnityTest]
+        public IEnumerator ActionList_FreedBeforeStart_ReusedOnStart_StillFadesOut()
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Demo/Assets/UI/AnimActionList/UIAnimActionList.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            _config.uiAnimActionListPrefab = prefab.GetComponent<UIAnimActionList>();
+            CreateManager();
+            Set(_manager, "uiAnimActionListRoot", _canvas.transform);
+            var player = CreatePlayer(Action("a"));
+            yield return Frames(2);
+            player.gameObject.SetActive(false);
+            yield return Frames(2);
+
+            _manager.StartAnimSimulator();
+            player.gameObject.SetActive(true);
+            yield return new WaitForSeconds(0.8f);
+            var list = _manager.GetComponentInChildren<UIAnimActionList>();
+            var animator = (Animator)typeof(UIAnimActionList).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+            Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("A_ListClose"));
+
+            foreach (bool isFadeIn in new[] { false, true, false })
+            {
+                list.FadeAnimActionList(isFadeIn);
+                yield return new WaitForSeconds(0.8f);
+                Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName(isFadeIn ? "A_ListClose" : "A_FadeOut"));
+            }
+        }
+
         // 角色自己摆在场景里的，播放器登记时画布还没激活
         [UnityTest]
         public IEnumerator ActionList_RegisteredBeforeStart_ShowsOnStart([Values(false, true)] bool isHovered)
@@ -1910,6 +1993,45 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsNotNull(player.AnimActionCurrent);
             _manager.HandleLeftClick(false);
             yield return WaitUntil(() => player.AnimActionCurrent == null);
+        }
+
+        // 松手后还没收尾完，又在同一条动作上按下，这时抛异常：这次松手也收得到，完成回调来一次
+        [UnityTest]
+        public IEnumerator StartedEventThrows_WhilePreviousEnding_ReleaseStillEnds(
+            [Values(EAnimActionOperationType.Drag, EAnimActionOperationType.Rotate, EAnimActionOperationType.Press)] EAnimActionOperationType type)
+        {
+            CreateManager();
+            var action = Action("a", type);
+            action.dampingTime = 0f;
+            action.pressModeAnimPressSpeed = 1f;
+            var player = CreatePlayer(action);
+            _animator.Duration = 1f;
+            FakeActionPlayer.Set(player, "stopAnimActionDelayTime", 0.5f);
+            yield return null;
+            _manager.StartAnimSimulator();
+            PointAt(Vector3.zero);
+            _manager.HandleLeftClick(true);
+            yield return new WaitForSeconds(0.2f);
+            _manager.HandleLeftClick(false);
+            yield return new WaitForSeconds(0.1f);
+            Assert.AreSame(action, player.AnimActionCurrent, "还在收尾");
+
+            Action<AnimActionPlayer, AnimAction> onStarted = (_, __) => throw new InvalidOperationException("host");
+            AnimActionPlayer.OnAnimActionStarted += onStarted;
+            try { Assert.Throws<InvalidOperationException>(() => _manager.HandleLeftClick(true)); }
+            finally { AnimActionPlayer.OnAnimActionStarted -= onStarted; }
+            int completes = 0;
+            var field = typeof(AnimActionPlayer).GetField("_onActionCompleteEvent", BindingFlags.Instance | BindingFlags.NonPublic);
+            field.SetValue(player, (Action<AnimActionPlayer>)field.GetValue(player) + (_ => completes++));
+            yield return new WaitForSeconds(0.2f);
+            Assert.AreSame(action, player.AnimActionCurrent, "还按着");
+            _manager.HandleLeftClick(false);
+            yield return new WaitForSeconds(2f);
+            Assert.IsNull(player.AnimActionCurrent);
+            Assert.AreEqual(1, completes);
+
+            Click();
+            Assert.AreEqual(3, _started.Count, "照常能再播");
         }
 
         // 同上，抛异常之前还换播了另一条：松手后不留记录，列表照样能展开

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -1243,6 +1244,90 @@ namespace Ale.AnimSimulatorSystem.Tests
             _animator.Log.Clear();
             yield return new WaitForSeconds(0.6f);
             CollectionAssert.DoesNotContain(_animator.Calls, "Play:body:10:idle");
+        }
+
+        // 「循环 + 随机间隔」的动画在它自己起播触发的后端事件里被停掉：不再播，重新加上状态后照常循环。at：第几次起播时
+        [UnityTest]
+        public IEnumerator IntervalLoop_StoppedInOwnPlayEvent_Stops(
+            [Values("clear", "remove", "switch", "switchEmpty")] string how, [Values(1, 2)] int at)
+        {
+            _animator = FakeAnimator.Create(
+                new FAnimStateData { stateName = "idle", animDatas = new[] { new AnimData("idle", 10, isLoop: true, loopIntervalTimeRange: new Vector2(0.05f, 0.05f)) } },
+                new FAnimStateData { stateName = "run", animDatas = new[] { new AnimData("run", 20, isLoop: true) } });
+            yield return null; // 等 Start 跑完
+            int plays = 0;
+            _animator.OnPlay = animName =>
+            {
+                if (animName != "idle" || ++plays != at) return;
+                if (how == "clear") _animator.ClearAllAnim();
+                else if (how == "remove") _animator.RemoveAnimState("idle");
+                else _animator.SwitchAnimStateArray(how == "switch" ? new[] { "run" } : new string[0]);
+            };
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.8f);
+            Assert.AreEqual(at, plays);
+
+            // 模型又被别的状态显示出来，也不接着播
+            if (how != "switch") _animator.AddAnimState("run");
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(at, plays);
+            Assert.AreEqual("Play:body:20:run", _animator.Calls.Last());
+
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(0.8f);
+            Assert.Greater(plays, at + 2, "重新加上照常循环");
+            _animator.RemoveAnimState("idle");
+            int playsEnd = plays;
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(playsEnd, plays, "移除照常停下");
+        }
+
+        // 间隔短于一帧：「播完」与「下一轮」同一帧到期，也要接着播，不能空过一轮
+        [UnityTest]
+        public IEnumerator IntervalLoop_ShorterThanFrame_NoRoundSkipped()
+        {
+            _animator = FakeAnimator.Create(new FAnimStateData
+                { stateName = "idle", animDatas = new[] { new AnimData("idle", 10, isLoop: true, loopIntervalTimeRange: new Vector2(0.001f, 0.001f)) } });
+            _animator.Duration = 0.4f;
+            yield return null; // 等 Start 跑完
+            var times = new List<float>();
+            _animator.OnPlay = _ => times.Add(Time.time);
+            _animator.AddAnimState("idle");
+            yield return new WaitForSeconds(2.2f);
+            Assert.GreaterOrEqual(times.Count, 4);
+            for (int i = 1; i < times.Count; i++)
+                Assert.Less(times[i] - times[i - 1], 0.75f, $"第 {i} 轮之后空过了一轮");
+        }
+
+        // 切换状态途中，动作的完成回调里先清空再加状态：加的模型照常显示，之后移除它照常淡出。added：加的状态用默认模型还是专用的
+        [UnityTest]
+        public IEnumerator SwitchState_ClearedAndAddedInCallback_ShowsAndFadesOut([Values("run", "ride")] string added)
+        {
+            var part = FakeAnimator.NewRenderer("part");
+            CreateActorWithPart(part, "idle", "ride");
+            yield return new WaitForSeconds(0.2f);
+            int completes = 0;
+            PlayUnder(part, _ =>
+            {
+                completes++;
+                _animator.ClearAllAnim();
+                _animator.AddAnimState(added);
+            });
+            _animator.FadeDuration = 60f; // 卡顿的一帧里也淡不完
+            _animator.RemoveAnimState("ride");
+            yield return null;
+
+            _animator.FadeDuration = 0.1f;
+            _animator.SwitchAnimStateArray(new[] { "idle", "ride" });
+            Assert.AreEqual(1, completes);
+            var shown = added == "ride" ? part : _animator.Body;
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(1f, _animator.AlphaOf(shown));
+            Assert.IsTrue(shown.gameObject.activeSelf);
+
+            _animator.RemoveAnimState(added);
+            yield return new WaitForSeconds(0.4f);
+            Assert.AreEqual(0f, _animator.AlphaOf(shown));
         }
 
         // 在挂到模型下面的播放器上播一条很长的点击动作

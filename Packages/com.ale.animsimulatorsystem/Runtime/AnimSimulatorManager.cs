@@ -997,7 +997,7 @@ namespace Ale.AnimSimulatorSystem
                     var playerClicked = _animActionPlayerHover;
                     bool isCompleted = false; // 完成回调是否已经来过
                     // 通知模块开始拖拽
-                    var actionPrev = playerClicked.AnimActionCurrent;
+                    int playCountPrev = playerClicked.PlayCount;
                     bool isPlaySuccess;
                     try
                     {
@@ -1023,7 +1023,7 @@ namespace Ale.AnimSimulatorSystem
                     {
                         // 起播的外部回调里抛了异常，动作可能已经播起来了：照样记下，否则松手时没人通知它。
                         // 不进「正在播放」列表：播的可能已经换了一条，做完不会通知这里，就摘不掉了
-                        if (playerClicked && playerClicked.AnimActionCurrent != null && playerClicked.AnimActionCurrent != actionPrev)
+                        if (playerClicked && playerClicked.AnimActionCurrent != null && playerClicked.PlayCount != playCountPrev)
                         {
                             _animActionPlayerReplaced = playerClicked;
                             ReleaseIfMissed();

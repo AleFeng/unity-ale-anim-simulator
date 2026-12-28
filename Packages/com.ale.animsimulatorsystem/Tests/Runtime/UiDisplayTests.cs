@@ -307,6 +307,41 @@ namespace Ale.AnimSimulatorSystem.Tests
             Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName(isBack ? open : "A_ListClose"), "最后");
             Assert.AreEqual(isBack, isOpened, "移开了的，中间不能闪一下展开");
         }
+
+        // 演示的列表预制体，同一帧里解绑又绑上播放器：展开着的收起来，还没淡入的照常淡入；停用期间换的，重新激活后也一样
+        [UnityTest]
+        public IEnumerator ActionList_UnboundAndBoundInSameFrame_EndsClosed(
+            [Values("open", "inactive", "fadingIn", "hidden")] string from, [Values(false, true)] bool isUnboundAgain)
+        {
+            var prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Demo/Assets/UI/AnimActionList/UIAnimActionList.prefab");
+            if (!prefab) Assert.Ignore("本工程没有演示样例");
+            _root.AddComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var list = Object.Instantiate(prefab, _root.transform).GetComponent<UIAnimActionList>();
+            var animator = (Animator)typeof(UIAnimActionList).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(list);
+            yield return Frames(3);
+            var player = NewPlayer(new AnimAction());
+            list.SetAnimActionPlayer(player);
+            if (from != "hidden") yield return new WaitForSeconds(from == "fadingIn" ? 0.1f : 0.8f);
+            if (from == "open" || from == "inactive")
+            {
+                list.OpenCloseAnimActionList(true);
+                yield return new WaitForSeconds(0.3f);
+                Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName("A_ListOpen"));
+            }
+            if (from == "inactive") list.gameObject.SetActive(false);
+
+            list.SetAnimActionPlayer(null);
+            list.SetAnimActionPlayer(player);
+            if (isUnboundAgain) list.SetAnimActionPlayer(null);
+            if (from == "inactive") list.gameObject.SetActive(true);
+            yield return new WaitForSeconds(1.2f);
+            Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName(isUnboundAgain ? "A_FadeOut" : "A_ListClose"));
+
+            // 没有留下攒着的触发器：再换一次照常
+            list.SetAnimActionPlayer(isUnboundAgain ? player : null);
+            yield return new WaitForSeconds(1.2f);
+            Assert.IsTrue(animator.GetCurrentAnimatorStateInfo(0).IsName(isUnboundAgain ? "A_ListClose" : "A_FadeOut"), "再换一次");
+        }
 #endif
 
         // 等缩放补间走完。卡顿的那一帧里协程比补间先走，多等一帧

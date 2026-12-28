@@ -625,6 +625,7 @@ namespace Ale.AnimSimulatorSystem
                     statesToRemove.Add(existingState);
             }
 
+            int clearCount = _clearCount;
             // 先占住新状态也要用、且正在显示的渲染器：否则移除旧状态时计数归零，会淡出后从 0 重新淡入，闪一下
             var renderersHeld = new HashSet<Component>();
             foreach (var newState in states)
@@ -647,9 +648,11 @@ namespace Ale.AnimSimulatorSystem
             }
             finally
             {
-                // 中途抛异常也要放开，否则这个渲染器再也不会淡出
-                foreach (var rendererComp in renderersHeld)
-                    ReleaseRenderer(rendererComp);
+                // 中途抛异常也要放开，否则这个渲染器再也不会淡出。
+                // 动作的完成回调里清空过的，占的那一次已经没了，再放开的就是清空后新加的状态
+                if (clearCount == _clearCount)
+                    foreach (var rendererComp in renderersHeld)
+                        ReleaseRenderer(rendererComp);
             }
         }
 
@@ -733,17 +736,25 @@ namespace Ale.AnimSimulatorSystem
             {
                 if (!rendererParam) return;
 
+                // 计算随机间隔，等待 动画时长 + 间隔时间 后，调度下一次循环
+                float intervalDelay = UnityEngine.Random.Range(animDataOnce.loopIntervalTimeRange.x, animDataOnce.loopIntervalTimeRange.y);
+                intervalDelay = Mathf.Max(0.001f, intervalDelay); // 最小等待时间保护
+                // owner 传 this：本组件被销毁后调度自动中止，不会再对已失效的渲染器下发播放。
+                ToolkitTweenHandle Schedule() => dicTrackToHandle[trackIndex] =
+                    AtPlaybackRate(ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, unscaled: false, owner: this));
+
+                // 先排下一次、再播：起播会同步触发后端自己的事件，在那里停掉本循环的，停的就是新排的这一次
+                var handle = Schedule();
+
                 // 仅当该轨道空闲时才播放，避免与其它来源的动画抢轨道。
                 // 隐藏期间只跳过播放、照常排下一次：在这里停下的话，重新显示后没有谁会再启动它。
                 if (rendererParam.gameObject.activeInHierarchy)
                     PlayAnimWhenTrackEmpty(rendererParam, animDataOnce);
 
-                // 计算随机间隔，等待 动画时长 + 间隔时间 后，调度下一次循环
-                float intervalDelay = UnityEngine.Random.Range(animDataOnce.loopIntervalTimeRange.x, animDataOnce.loopIntervalTimeRange.y);
-                intervalDelay = Mathf.Max(0.001f, intervalDelay); // 最小等待时间保护
-                // owner 传 this：本组件被销毁后调度自动中止，不会再对已失效的渲染器下发播放。
-                dicTrackToHandle[trackIndex] =
-                    AtPlaybackRate(ToolkitTween.DelayedCall(animDuration + intervalDelay, ScheduleNextLoop, unscaled: false, owner: this));
+                // 没被停掉的，重排到起播时登记的「播完」之后：两者同一帧到期时要先空出轨道，否则会空过一轮
+                if (!handle.IsActive) return;
+                handle.Kill();
+                Schedule();
             }
 
             // 处理初始延迟
@@ -1349,6 +1360,9 @@ namespace Ale.AnimSimulatorSystem
         /// <summary><see cref="ClearAllAnim"/> 清完之后触发。播完的通知也一起清掉了，动作播放器靠它收尾。</summary>
         internal event Action OnAllAnimCleared;
 
+        // 清空过几次。切换状态途中据此判断占住的渲染器还算不算数
+        private int _clearCount;
+
         /// <summary>清除所有动画与状态。正在播的不循环的点击动作当场结束，照常发完成回调。</summary>
         public void ClearAllAnim()
         {
@@ -1372,6 +1386,7 @@ namespace Ale.AnimSimulatorSystem
             foreach (var rendererComp in new List<Component>(_trackToRenderer.Values))
                 ClearRenderer(rendererComp);
             _dicRendererUsageCount.Clear();
+            _clearCount++;
             // 上面清动画触发的事件里可能又排了新的，不停掉的话之后没有谁停得了它
             foreach (var kv in _dicRendererTrackToLoopHandle)
                 foreach (var kvTrack in kv.Value)

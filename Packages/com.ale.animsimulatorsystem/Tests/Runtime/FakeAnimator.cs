@@ -28,6 +28,9 @@ namespace Ale.AnimSimulatorSystem.Tests
         /// <summary>清掉某个渲染器的动画时触发。Spine 后端会在这时同步发结束事件。</summary>
         public Action OnClear;
 
+        /// <summary>某条动画起播时触发，参数是动画名。Spine 后端会在这时同步发开始事件。</summary>
+        public Action<string> OnPlay;
+
         /// <summary>每条动画的时长（秒）。</summary>
         public float Duration = 0.1f;
 
@@ -106,6 +109,7 @@ namespace Ale.AnimSimulatorSystem.Tests
             }
             Log.Add($"Play:{rendererParam.name}:{trackIndex}:{animData.animName}");
             _progress[(rendererParam, trackIndex)] = animData.isReverse ? 1f : 0f; // 与三个后端一致：反向从结尾起
+            OnPlay?.Invoke(animData.animName);
             return true;
         }
 
